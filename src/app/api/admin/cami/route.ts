@@ -159,7 +159,13 @@ async function camiRestApi(
 }
 
 // GET /api/admin/cami - 查询卡密列表
+import { observedOperation } from "@/lib/server/observed-operation";
+
 export async function GET(request: NextRequest) {
+  return observedOperation(request, "admin.cami.get", handleGET);
+}
+
+async function handleGET(request: NextRequest) {
   const admin = await requireAdmin(request);
   if (!admin) return NextResponse.json({ error: '无权限' }, { status: 403 });
 
@@ -362,6 +368,10 @@ export async function GET(request: NextRequest) {
 
 // POST /api/admin/cami - 批量生成卡密
 export async function POST(request: NextRequest) {
+  return observedOperation(request, "admin.cami.post", handlePOST);
+}
+
+async function handlePOST(request: NextRequest) {
   const admin = await requireAdmin(request);
   if (!admin) return NextResponse.json({ error: '无权限' }, { status: 403 });
   const authorization = await requireAdditionalCamiPermissions(admin.userId, ['packages.manage']);
@@ -472,6 +482,7 @@ export async function POST(request: NextRequest) {
     batch_id: batchId,
     created: insertedCodes.length,
     codes: insertedCodes.map((c: Record<string, unknown>) => c.code),
+    cardIds: insertedCodes.map((c: Record<string, unknown>) => c.id),
     kind,
     package: {
       profileKey: card.profile_key,
@@ -489,6 +500,10 @@ export async function POST(request: NextRequest) {
 // PATCH /api/admin/cami - bind one unused membership card to one learner and
 // push it to that learner's account notification center.
 export async function PATCH(request: NextRequest) {
+  return observedOperation(request, "admin.cami.patch", handlePATCH);
+}
+
+async function handlePATCH(request: NextRequest) {
   const admin = await requireAdmin(request);
   if (!admin?.userId) return NextResponse.json({ error: '无权限' }, { status: 403 });
   const authorization = await requireAdditionalCamiPermissions(admin.userId, ['members.view', 'packages.manage']);
@@ -601,6 +616,10 @@ export async function PATCH(request: NextRequest) {
 
 // DELETE /api/admin/cami - 删除卡密
 export async function DELETE(request: NextRequest) {
+  return observedOperation(request, "admin.cami.delete", handleDELETE);
+}
+
+async function handleDELETE(request: NextRequest) {
   const admin = await requireAdmin(request);
   if (!admin) return NextResponse.json({ error: '无权限' }, { status: 403 });
 

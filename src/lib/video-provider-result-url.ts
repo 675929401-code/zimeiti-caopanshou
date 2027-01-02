@@ -110,6 +110,14 @@ export function trustedVideoProviderResultHostname(
   const allowed = configuredResultHostnames(model.apiProtocolConfig);
   if (protocolType === "gaorui_video") {
     for (const hostname of GAORUI_RESULT_HOSTNAMES) allowed.add(hostname);
+    // Muse 2.0 uses a separate delivery bucket. Match only this contract
+    // and its HTTPS MP4 results, never the entire hosting domain.
+    if (asObject(model.apiProtocolConfig).adapter_contract === "gaorui_muse_video_2.v1"
+      && /^https:\/\/gaorui\.cc(?:\/v1)?\/?$/u.test(String(model.apiEndpoint || ""))
+      && parsed.hostname === "media-r2-us.quillbox.win"
+      && /\.mp4$/iu.test(parsed.pathname)) {
+      allowed.add(parsed.hostname);
+    }
   }
   if (protocolType.startsWith("secure_skill_")) {
     for (const hostname of SECURE_SKILL_RESULT_HOSTNAMES) allowed.add(hostname);

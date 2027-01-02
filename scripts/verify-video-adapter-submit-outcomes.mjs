@@ -70,6 +70,14 @@ async function invoke(protocol, responseFactory, extra = {}) {
 }
 const json = (data, status = 200) => () => Response.json(data, { status });
 const protocols = ['gaorui_video', 'secure_skill_flow_jobs', 'secure_skill_grok_video', 'yunwu_video'];
+for (const [message, scope] of [['user quota is not enough', 'provider_user'], ['token quota is not enough', 'provider_token'], ['insufficient quota', 'unspecified']]) {
+  await test('quota refusal without task ID keeps only redacted evidence ' + scope, async () => {
+    const result = await invoke('gaorui_video', json({ code: 'quota', message: message + ' private-marker', data: null }, 403));
+    assert.equal(result.status, 'failed');
+    assert.equal(result.taskId, '');
+    assert.deepEqual(JSON.parse(JSON.stringify(result.refusalEvidence)), { httpStatus: 403, category: 'QUOTA', quotaScope: scope });
+  });
+}
 for (const protocol of protocols) {
   for (const [name, responseFactory] of [
     ['connection reset', () => { throw new TypeError('fetch failed'); }],

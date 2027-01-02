@@ -117,6 +117,7 @@ export const ADMIN_TAB_PERMISSIONS: Readonly<Record<string, AdminPermissionRequi
   "benefit-packages": "packages.manage",
   cami: "cards.manage",
   "login-logs": "security.view",
+  "incident-review": "logs.view",
   credits: "wallet.adjust",
   "offline-payments": "billing.view",
   "billing-audit": "billing.view",
@@ -362,6 +363,22 @@ export function adminRequirementForRequest(
     requireStepUp: true,
     operation: "model_connectivity_test",
   };
+  if (pathname === "/api/admin/operating-review") return { permission: "members.view", requireStepUp: false, operation: "operating_review" };
+  // Both reports are owner-only. The handlers also require billing and member
+  // access, and video audit checks log access before reading any task.
+  if (method.toUpperCase() === "GET" && (pathname === "/api/admin/business-data" || pathname === "/api/admin/management-report")) {
+    return {
+      permission: "admin.accounts.manage",
+      requireStepUp: true,
+      operation: pathname === "/api/admin/management-report" ? "management_report_read"
+        : searchParams?.get("dataset") === "video-audit" ? "business_video_audit_read" : "business_data_read",
+    };
+  }
+  if (pathname === "/api/admin/incident-review/export") return { permission: "logs.export", requireStepUp: true, operation: "incident_export" };
+  if (pathname === "/api/admin/incident-review") {
+    const resolve = method.toUpperCase() === "PATCH";
+    return { permission: resolve ? "security.manage" : "logs.view", requireStepUp: resolve, operation: resolve ? "incident_resolve" : "incident_read" };
+  }
   if (pathname === "/api/admin/operating-dashboard") return { permission: "members.view", requireStepUp: false, operation: "operating_dashboard_read" };
   if (pathname === "/api/admin/member-feedback") return { permission: write ? "members.manage" : "members.view", requireStepUp: write, operation: write ? "member_feedback_reply" : "member_feedback_read" };
   if (pathname.startsWith("/api/admin/users/permissions")) return { permission: write ? "member_permissions.manage" : "members.view", requireStepUp: write, operation: "member_permissions" };

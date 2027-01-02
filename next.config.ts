@@ -224,6 +224,8 @@ const nextConfig: NextConfig = {
   ],
   // 智音工坊完整版（独立 Next.js 服务，端口 5001）
   rewrites: async () => [
+    // Array rewrites run after the current build's static files are checked.
+    { source: '/_next/static/:asset+', destination: '/api/release-static/:asset+' },
     {
       source: '/voice-platform/:path*',
       destination: 'http://localhost:5001/voice-platform/:path*',

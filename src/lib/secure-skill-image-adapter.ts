@@ -16,6 +16,8 @@ export type SecureSkillImageRequestInput = {
 };
 
 export const SECURE_SKILL_GROK_IMAGE_SYNC_CONTRACT = "secure_skill_grok_image_2_sync.v1";
+export const GAORUI_MUSE_IMAGE_CONTRACT = "gaorui_muse_image_2_sync.v1";
+const MUSE_RATIOS = new Set(["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "5:4", "4:5", "21:9"]);
 export const SECURE_SKILL_GPT25_SYNC_CONTRACT = "secure_skill_gpt_image_2_5_sync.v1";
 /** Explicit current provider contract; do not infer it from a display/model name. */
 export const SECURE_SKILL_GPT25_SYNC_V2_CONTRACT = "secure_skill_gpt_image_2_5_sync.v2";
@@ -85,7 +87,17 @@ export function validateSecureSkillGpt25SyncInput(input: SecureSkillImageRequest
 export function buildSecureSkillImagePayload(input: SecureSkillImageRequestInput): {
   model: string; prompt: string; n: 1; response_format: "url"; image?: string[];
   image_size?: ImageResolution; resolution?: ImageResolution; aspect_ratio?: string; size?: string; quality?: string;
+  aspectRatio?: string; input_images?: string[];
 } {
+  if (input.providerContract === GAORUI_MUSE_IMAGE_CONTRACT) {
+    const refs = input.referenceImageUrls ?? [];
+    if (input.modelName !== "muse-image-2.0-sync" || input.resolution !== "2K" || !MUSE_RATIOS.has(input.aspectRatio)
+        || refs.length > Math.min(20, IMAGE_GENERATION_REQUEST_LIMITS.maxReferences) || refs.some(url => !url.trim())) {
+      throw new Error("IMAGE_PROVIDER_CONTRACT_MISMATCH");
+    }
+    return { model: input.modelName, prompt: input.prompt, n: 1, size: "2K", aspectRatio: input.aspectRatio,
+      response_format: "url", ...(refs.length ? { input_images: refs } : {}) };
+  }
   if (input.providerContract === SECURE_SKILL_GROK_IMAGE_SYNC_CONTRACT) {
     if (input.modelName !== "grok-imagine-image-2.0" || input.aspectRatio !== "1:1"
       || (input.resolution !== "1K" && input.resolution !== "2K") || input.referenceImageUrls?.length) {

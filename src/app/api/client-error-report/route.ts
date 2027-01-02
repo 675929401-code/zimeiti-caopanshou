@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createHash } from "node:crypto";
+import { recordBrowserOperationFlightEvent } from "@/lib/operation-flight-recorder";
+import { createHash, randomUUID } from "node:crypto";
 
 export const runtime = "nodejs";
 
@@ -19,6 +20,7 @@ interface ClientErrorPayload {
   source: "app_error_boundary";
   kind: "render_error";
   digest?: string;
+  surface?: "admin" | "user";
 }
 
 const clientBuckets = new Map<string, RateBucket>();
@@ -64,16 +66,18 @@ function parsePayload(value: unknown): ClientErrorPayload | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
 
   const record = value as Record<string, unknown>;
-  const allowedKeys = new Set(["source", "kind", "digest"]);
+  const allowedKeys = new Set(["source", "kind", "digest", "surface"]);
   if (Object.keys(record).some((key) => !allowedKeys.has(key))) return null;
   if (record.source !== "app_error_boundary" || record.kind !== "render_error") return null;
 
+  if (record.surface !== undefined && record.surface !== "admin" && record.surface !== "user") return null;
+  const surface = record.surface === "admin" ? "admin" : "user";
   if (record.digest !== undefined) {
     if (typeof record.digest !== "string" || !DIGEST_PATTERN.test(record.digest)) return null;
-    return { source: "app_error_boundary", kind: "render_error", digest: record.digest };
+    return { surface, source: "app_error_boundary", kind: "render_error", digest: record.digest };
   }
 
-  return { source: "app_error_boundary", kind: "render_error" };
+  return { surface, source: "app_error_boundary", kind: "render_error" };
 }
 
 function getClientKey(request: NextRequest): string {
@@ -160,8 +164,20 @@ export async function POST(request: NextRequest) {
 
     // Keep anonymous diagnostics outside the authoritative security_events table.
     // The schema accepts fixed enums plus one bounded alphanumeric digest only.
-    console.warn("[ClientErrorTelemetry]", payload);
-    return jsonResponse({ accepted: true }, 202);
+    const faultId = randomUUID();
+    const admin = payload.surface === "admin";
+    try {
+      await recordBrowserOperationFlightEvent({
+        id: faultId, trace_id: faultId, domain: admin ? "admin" : "system",
+        route: admin ? "/api/admin" : "/api/system", operation: "render.error",
+        phase: "render", outcome: "error", error_code: "RENDER_ERROR",
+        metadata: { request_id: faultId, page_path: admin ? "/admin" : "/other" },
+      }, { userId: "" });
+      return jsonResponse({ accepted: true, faultId }, 202);
+    } catch {
+      console.warn("[ClientErrorTelemetry]", { faultId, code: "RENDER_ERROR" });
+      return jsonResponse({ accepted: false, faultId }, 202);
+    }
   } catch {
     return jsonResponse({ error: "Invalid report" }, 400);
   }

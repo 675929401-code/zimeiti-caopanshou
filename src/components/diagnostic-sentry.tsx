@@ -29,7 +29,7 @@ function usageContext(pathname: string): Pick<ProductUsageClientEvent, "featureK
  * 诊断哨兵初始化组件
  * 放在 AppProvider 内部，客户端挂载后启动健康监测
  */
-export function DiagnosticSentry() {
+export function DiagnosticSentry({ monitorOnly = false }: { monitorOnly?: boolean }) {
   const pathname = usePathname();
   const lastPageViewRef = useRef<string | null>(null);
 
@@ -38,6 +38,7 @@ export function DiagnosticSentry() {
   }, []);
 
   useEffect(() => {
+    if (monitorOnly) return;
     const context = usageContext(pathname);
     if (!context || lastPageViewRef.current === pathname) return;
     lastPageViewRef.current = pathname;
@@ -55,9 +56,10 @@ export function DiagnosticSentry() {
         entryPoint: "navigation",
       },
     ]);
-  }, [pathname]);
+  }, [pathname, monitorOnly]);
 
   useEffect(() => {
+    if (monitorOnly) return;
     const context = usageContext(pathname);
     if (!context) return;
     let timer: number | null = null;
@@ -90,7 +92,7 @@ export function DiagnosticSentry() {
       window.removeEventListener("online", resume);
       window.removeEventListener("offline", resume);
     };
-  }, [pathname]);
+  }, [pathname, monitorOnly]);
 
   return null;
 }

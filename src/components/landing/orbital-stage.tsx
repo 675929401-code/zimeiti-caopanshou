@@ -1,200 +1,8 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowRight, ChevronDown, Pause, Play } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { ArrowRight, ChevronDown, Pause, Play, RotateCcw, SkipForward } from "lucide-react";
+import { caseRoot } from "./landing-cases";
 
-const captions = [
-  "写下一个念头，让 AI 帮你写成脚本。",
-  "把故事拆成分镜，看见每一帧画面。",
-  "选一个声音，让角色说出第一句台词。",
-  "从作品历史找回镜头，接着上次拍。",
-];
-
-function Typewriter({ running, staticText }: { running: boolean; staticText: boolean }) {
-  const [text, setText] = useState(captions[0]);
-  const cursor = useRef({ line: 0, length: captions[0].length, deleting: true });
-  useEffect(() => {
-    if (!running) return;
-    const head = cursor.current;
-    let timer: number;
-    const tick = () => {
-      head.length += head.deleting ? -1 : 1;
-      let next = head.deleting ? 35 : 95;
-      if (head.length === 0) {
-        head.deleting = false;
-        head.line = (head.line + 1) % captions.length;
-        next = 170;
-      } else if (head.length === captions[head.line].length) {
-        head.deleting = true;
-        next = 2450;
-      }
-      setText(captions[head.line].slice(0, head.length));
-      timer = window.setTimeout(tick, next);
-    };
-    timer = window.setTimeout(tick, head.deleting ? 1610 : 95);
-    return () => window.clearTimeout(timer);
-  }, [running]);
-
-  return <p className="lf-typing">
-    <span className="sr-only">{captions.join("")}</span>
-    <span aria-hidden="true">{staticText ? captions.find(line => text && line.startsWith(text)) || captions[0] : text}</span>
-  </p>;
-}
-
-// The disk stays in a fixed plane. Individual stars have height above it
-// and different angular speeds, so the bright core never follows the mouse.
-const starlight = ["#ffe6ab", "#fffaf3", "#ff9e8e", "#efbaff", "#ffb6d1", "#ffd9ab"];
-function createCloud() {
-  let seed = 729;
-  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const phase = () => random() * 2 * Math.PI;
-  const sprites = starlight.map(color => {
-    const sprite = document.createElement("canvas");
-    sprite.width = sprite.height = 80;
-    const brush = sprite.getContext("2d");
-    if (brush) {
-      const halo = brush.createRadialGradient(40, 40, 0, 40, 40, 40);
-      halo.addColorStop(0, "#fff");
-      halo.addColorStop(.055, "#fff");
-      halo.addColorStop(.11, color + "f0");
-      halo.addColorStop(.22, color + "65");
-      halo.addColorStop(.48, color + "18");
-      halo.addColorStop(1, color + "00");
-      brush.fillStyle = halo;
-      brush.fillRect(0, 0, 80, 80);
-    }
-    return sprite;
-  });
-  const sky = Array.from({ length: 1580 }, () => ({
-    x: random(), y: random(), color: Math.floor(random() * 5),
-    size: random() ** 6, drift: random(), phase: phase(),
-  }));
-  const arms = Array.from({ length: 3800 }, (_, i) => {
-    const r = .032 + .941 * random() ** 1.35;
-    const spread = (random() - .5) * (random() + .25);
-    return {
-      r, angle: Math.PI * (i % 2) - 3.71 * Math.log(r + .12) + spread + (i % 5 === 0 ? 1.2 : 0) - .32,
-      height: (random() + random() + random() - 1.5) * (.057 + .17 * Math.exp(-r * 7)),
-      speed: .017 + .028 / (r + .38), glow: random() ** 12, phase: phase(),
-      color: random() < .15 ? 5 : Math.floor(random() * 5),
-    };
-  });
-  return { sky, arms, sprites };
-}
-
-function SpiralGalaxy({ running }: { running: boolean }) {
-  const disk = useRef<HTMLDivElement>(null);
-  const plane = useRef<HTMLCanvasElement>(null);
-  const cloud = useRef<ReturnType<typeof createCloud> | null>(null);
-  const elapsed = useRef(0);
-  useEffect(() => {
-    const canvas = plane.current;
-    const galaxy = disk.current;
-    const hero = canvas?.parentElement;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx || !hero || !galaxy) return;
-    const { sky, arms, sprites } = cloud.current ??= createCloud();
-    const style = getComputedStyle(galaxy);
-    const tilt = parseFloat(style.getPropertyValue("--tilt"));
-    const ratio = parseFloat(style.getPropertyValue("--inclination"));
-    const cos = Math.cos(tilt), sin = Math.sin(tilt), incline = Math.sqrt(1 - ratio * ratio);
-    let width = 0, height = 0, cx = 0, cy = 0, radius = 0, scale = 1;
-    let frame = 0, last = 0, pointerX = 0, pointerY = 0, glow = 0, focus = 0;
-    const point = (event: PointerEvent) => {
-      if (event.pointerType !== "mouse") return;
-      const rect = canvas.getBoundingClientRect();
-      pointerX = event.clientX - rect.left;
-      pointerY = event.clientY - rect.top;
-      focus = 1;
-    };
-    const leave = () => { focus = 0; };
-    const star = (x: number, y: number, size: number, color: number, alpha: number) => {
-      if (x < -size || x > width + size || y < -size || y > height + size) return;
-      const near = glow * Math.max(0, 1 - ((x - pointerX) ** 2 + (y - pointerY) ** 2) / 13500);
-      const s = size * scale * (1 + near * .52);
-      ctx.globalAlpha = Math.min(1, alpha + near * .32);
-      if (s < 3.8) {
-        ctx.fillStyle = starlight[color];
-        const side = Math.max(.5, s * .34);
-        ctx.fillRect(x, y, side, side);
-        return;
-      }
-      ctx.drawImage(sprites[color], x - s, y - s, 2 * s, 2 * s);
-      if (s < 15) return;
-      ctx.fillStyle = "#fff9f2";
-      ctx.beginPath();
-      ctx.moveTo(x - s, y);
-      ctx.lineTo(x - .76, y - .76);
-      ctx.lineTo(x, y - s);
-      ctx.lineTo(x + .76, y - .76);
-      ctx.lineTo(x + s, y);
-      ctx.lineTo(x + .76, y + .76);
-      ctx.lineTo(x, y + s);
-      ctx.lineTo(x - .76, y + .76);
-      ctx.fill();
-    };
-    const draw = () => {
-      const t = elapsed.current;
-      ctx.clearRect(0, 0, width, height);
-      for (const d of sky) {
-        const x = (d.x * width + t * (.4 + 3 * d.drift)) % width;
-        const size = .55 + d.size * (d.size > .991 ? 23 : d.size > .956 ? 7.7 : 1.8);
-        star(x, d.y * height, size, d.color, (.38 + .28 * Math.sin(d.phase + t * (.5 + d.drift))) * Math.min(1, .5 + d.drift));
-      }
-      for (const d of arms) {
-        const angle = d.angle + t * d.speed;
-        const y = Math.sin(angle) * d.r;
-        const depth = 1 / (1 - .142 * (y * incline + d.height * ratio));
-        const u = Math.cos(angle) * d.r * radius * depth;
-        const v = (y * ratio - d.height * incline) * radius * depth;
-        const size = (.7 + d.glow * (d.glow > .978 ? 19 : 8.8)) * depth;
-        const intensity = .44 + .29 * Math.sin(t * (.8 + d.glow) + d.phase);
-        star(cx + u * cos - v * sin, cy + v * cos + u * sin, size, d.color, intensity * Math.min(1, (1 - d.r) * 3.2));
-      }
-      star(cx, cy, radius * .071, 1, .68 + .1 * Math.cos(t * .82));
-    };
-    const size = () => {
-      width = canvas.clientWidth;
-      height = canvas.clientHeight;
-      if (!width || !height) return;
-      cx = galaxy.offsetLeft;
-      cy = galaxy.offsetTop;
-      radius = galaxy.offsetWidth / 2;
-      scale = width < 761 || width / height < .86 ? .72 : 1;
-      const dpr = Math.min(window.devicePixelRatio, 1.6, 2130 / width, Math.sqrt(2600000 / (width * height)));
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
-      ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
-      draw();
-    };
-    const animate = (now: number) => {
-      frame = requestAnimationFrame(animate);
-      if (last && now - last < 1000 / 30 - 1) return;
-      const dt = last ? Math.min((now - last) / 1000, .067) : 0;
-      last = now;
-      elapsed.current += dt;
-      glow += (focus - glow) * (1 - Math.exp(-dt * 5));
-      draw();
-    };
-    const resize = new ResizeObserver(size);
-    resize.observe(canvas);
-    resize.observe(galaxy);
-    if (running) {
-      frame = requestAnimationFrame(animate);
-      hero.addEventListener("pointermove", point, { passive: true });
-      hero.addEventListener("pointerleave", leave);
-    }
-    return () => {
-      cancelAnimationFrame(frame);
-      resize.disconnect();
-      hero.removeEventListener("pointermove", point);
-      hero.removeEventListener("pointerleave", leave);
-    };
-  }, [running]);
-  return <>
-    <div className="lf-galaxy" ref={disk} aria-hidden="true"><div /></div>
-    <canvas ref={plane} aria-hidden="true" />
-  </>;
-}
-
+const lightPath = "M4 26 C224 -1 407 37 591 21 S885 6 996 19";
 const motionKey = "landing.motion.v1";
 function motionChoice(value: string | null) {
   return value === "play" ? true : value === "pause" ? false : undefined;
@@ -205,7 +13,9 @@ function motionChoice(value: string | null) {
 export function useLandingMotion() {
   const [choice, setChoice] = useState<boolean>();
   const [systemAllows, setSystemAllows] = useState(false);
-  useEffect(() => {
+  const [ready, setReady] = useState(false);
+  useLayoutEffect(() => {
+    setReady(true);
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     const syncSystem = () => setSystemAllows(!media.matches);
     const syncChoice = (event: StorageEvent) => {
@@ -225,71 +35,128 @@ export function useLandingMotion() {
     setChoice(!enabled);
     try { localStorage.setItem(motionKey, enabled ? "pause" : "play"); } catch { /* Keep the in-page choice. */ }
   }
-  return { enabled, toggle };
+  return { enabled, ready, toggle };
 }
 
 type StageProps = {
   suspended: boolean; motion: ReturnType<typeof useLandingMotion>;
   onLoginIntent: () => void; onExample: () => void;
 };
+// The opening is decorative and does not block the header or login.
+function StoryOpening({ finish }: { finish: () => void }) {
+  return (
+    <div className="lf-opening" aria-hidden="true"
+      onAnimationStart={event => { if (event.target === event.currentTarget) finish(); }}>
+      <div className="lf-sentence">
+        <span>碗里有粮，<em>怎么还盯着我的肉？</em></span>
+      </div>
+      <div className="lf-film">
+        {[1, 2, 3, 4].map(frame => (
+          <span key={frame} style={{ backgroundImage: "url(" + caseRoot + "/bowl.webp)" }}>
+            <small>0{frame}</small>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// The curves share a travelling wave, with the outer lines slightly out of
+// phase. Static SVG paths remain available without CSS path interpolation.
+const strands = Array.from({ length: 23 }, (_, i) => {
+  const layer = (i - 11) / 11;
+  const curve = (step: number) => {
+    const angle = step * Math.PI / 4 + layer * .6;
+    const offset = (phase: number, amplitude: number) => Math.round(Math.sin(angle + phase) * amplitude);
+    return `M -40 ${66 + i * 6 + offset(0, 36)}`
+      + ` C ${284 + offset(1, 72)} ${381 - i * 13 + offset(-1, 50)},`
+      + ` ${492 + offset(0, 56)} ${50 + i * 8 + offset(-2, 70)},`
+      + ` ${724 + offset(-1, 95)} ${161 + i + offset(-3, 48)}`
+      + ` S ${1168 + offset(-2, 68)} ${342 - i * 16 + offset(-4, 58)},`
+      + ` 1480 ${54 + i * 7 + offset(-5, 39)}`;
+  };
+  const style = Object.fromEntries(Array.from({ length: 8 }, (_, step) =>
+    ["--bend-" + step, 'path("' + curve(step) + '")'],
+  )) as CSSProperties;
+  return { path: curve(0), style };
+});
+
+function SoundRibbon() {
+  return (
+    <svg className="lf-ribbon" aria-hidden="true" viewBox="0 0 1440 300" preserveAspectRatio="none" fill="none">
+      <defs>
+        <linearGradient id="lf-spectrum">
+          <stop stopColor="#286dff" />
+          <stop offset=".36" stopColor="#774bfa" />
+          <stop offset=".72" stopColor="#d840aa" />
+          <stop offset="1" stopColor="#fb6e60" />
+        </linearGradient>
+      </defs>
+      <g stroke="url(#lf-spectrum)" strokeWidth=".85">
+        {strands.map(({ path, style }, i) => <path key={i} d={path} style={style} />)}
+      </g>
+    </svg>
+  );
+}
+
 export function OrbitalStage({ suspended, motion, onLoginIntent, onExample }: StageProps) {
   const section = useRef<HTMLElement>(null);
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    const hero = section.current;
-    if (!hero) return;
-    let inView = true;
-    const check = () => setVisible(inView && !document.hidden);
-    // The sticky navigation masks the last part of the hero. A pixel
-    // behind it must not keep the renderer or the typing timer alive.
-    const header = hero.closest(".lf-home")?.querySelector(".lf-header");
-    let observer: IntersectionObserver;
-    const trackVisibleArea = () => {
-      observer?.disconnect();
-      const inset = Math.ceil(header?.getBoundingClientRect().height ?? 0) + 1;
-      observer = new IntersectionObserver(([entry]) => {
-        inView = entry.isIntersecting;
-        check();
-      }, { rootMargin: "-" + inset + "px 0px 0px 0px" });
-      observer.observe(hero);
-    };
-    const resize = new ResizeObserver(trackVisibleArea);
-    if (header) resize.observe(header);
-    trackVisibleArea();
-    check();
-    document.addEventListener("visibilitychange", check);
-    return () => {
-      resize.disconnect();
-      observer.disconnect();
-      document.removeEventListener("visibilitychange", check);
-    };
-  }, []);
-  const running = visible && motion.enabled && !suspended;
+  const [phase, setPhase] = useState<"intro" | "reveal" | "still">("intro");
+  const [replay, setReplay] = useState(0);
+  const opening = phase === "intro" && !suspended && (!motion.ready || motion.enabled);
   const controlLabel = motion.enabled ? "暂停首页动画" : "播放首页动画";
+
+  useEffect(() => {
+    if (!motion.ready || phase === "still") return;
+    const home = section.current?.closest(".lf-home");
+    const finish = () => setPhase("still");
+    if (!motion.enabled || suspended || !home || home.scrollTop > 2) {
+      finish();
+      return;
+    }
+    // Native scroll, wheel navigation, touch, anchors and keyboard use the same exit.
+    home.addEventListener("scroll", finish, { once: true });
+    // Also finish if browser extensions or system styles suppress animation events.
+    const timer = window.setTimeout(finish, phase === "intro" ? 3800 : 2100);
+    return () => {
+      home.removeEventListener("scroll", finish);
+      window.clearTimeout(timer);
+    };
+  }, [motion.ready, motion.enabled, phase, suspended]);
+
   return (
-    <section id="swh-top" className="lf-hero" ref={section} data-swh-panel data-moving={running}>
-      <SpiralGalaxy running={running} />
+    <section id="swh-top" className="lf-hero" ref={section} data-swh-panel
+      data-phase={opening ? "intro" : motion.enabled && !suspended ? phase : "still"}>
+      <SoundRibbon />
+      {(opening || (phase === "reveal" && motion.enabled && !suspended)) && <StoryOpening key={replay} finish={() => setPhase("reveal")} />}
       <div className="lf-intro">
-        <p className="lf-label">
-          <svg viewBox="0 0 34 24" width="1.85em" height="1.35em" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5">
-            <g transform="rotate(-27 17 12)">
-              <ellipse cx="17" cy="12" rx="15" ry="6.3" />
-              <ellipse cx="17" cy="12" rx="8" ry="3.3" />
-              <circle cx="17" cy="12" r="1.6" fill="currentColor" stroke="none" />
-              <circle cx="26" cy="7" r="1.4" fill="currentColor" />
-            </g>
+        <p className="lf-signature">
+          <svg width="32" height="26" viewBox="0 0 32 26" aria-hidden="true" fill="none" stroke="url(#lf-spectrum)" strokeWidth="3" strokeLinecap="round">
+            <path d="M3 11v4m6-9v14m7-18v22m7-17v12m6-9v6" />
           </svg>
           AI 影像创作平台
         </p>
-        <h1><span>从一句想法</span><span>到一部短片</span></h1>
-        <Typewriter running={running} staticText={!motion.enabled} />
+        <h1>从一句口播<span className="lf-comma">，</span><span className="lf-highlight">到一条短片</span>
+          <svg className="lf-trace" viewBox="0 0 1000 46" preserveAspectRatio="none" aria-hidden="true" fill="none">
+            <path d={lightPath} pathLength="1" stroke="url(#lf-spectrum)" />
+            <path d={lightPath} pathLength="1" stroke="white" />
+          </svg>
+        </h1>
+        <p className="lf-subtitle">说出你的想法，或上传一张商品图。<span>智能体帮你写脚本、排分镜、做视频。</span></p>
         <div className="lf-actions">
           <button type="submit" form="swh-start" className="lf-action" onPointerEnter={onLoginIntent} onFocus={onLoginIntent}>登录开始创作 <ArrowRight size={19} /></button>
-          <button type="button" className="lf-watch" onClick={onExample}><Play size={30} />看制作案例</button>
+          <button type="button" className="lf-watch" onClick={onExample}><Play size={17} fill="currentColor" />看创作案例</button>
         </div>
       </div>
       <div className="lf-controls">
-        <button type="button" onClick={onExample}><ChevronDown size={18} />探索创作流程</button>
+        <button type="button" className="lf-explore" onClick={onExample}>探索带货案例 <ChevronDown size={17} /></button>
+        {motion.enabled && <button type="button" onClick={() => {
+          // Replay may be clicked while the previous film is still fading out.
+          if (!opening) setReplay(count => count + 1);
+          setPhase(opening ? "still" : "intro");
+        }}>
+          {opening ? <>跳过开场 <SkipForward size={15} /></> : <><RotateCcw size={15} />重播开场</>}
+        </button>}
         <button type="button" onClick={motion.toggle} aria-label={controlLabel} title={controlLabel}>
           {motion.enabled ? <Pause size={15} /> : <Play size={15} />}
         </button>

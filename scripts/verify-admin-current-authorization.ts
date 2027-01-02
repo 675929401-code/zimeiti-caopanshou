@@ -57,6 +57,22 @@ function delegatedHandlerImports(source: string, ownerFile: string): Array<{ loc
       const specifier = rawSpecifier.trim();
       if (!specifier || specifier.startsWith("type ")) continue;
       const [importedName, localName = importedName] = specifier.split(/\s+as\s+/u);
+      if (match[2] === "lib/server/operating-review-service" && ["review", "resolveIncident"].includes(importedName)) {
+        // Check the invoked operation itself, not the presence of a different guarded export in the same file.
+        const invocation = importedName === "review"
+          ? /\bobservedOperation\(\s*request\s*,\s*"admin\.(dashboard|incidents|export)"\s*,\s*req\s*=>\s*review\(\s*req\s*,\s*"\1"\s*\)\s*\)/u
+          : /\bobservedOperation\(\s*request\s*,\s*"admin\.resolve"\s*,\s*resolveIncident\s*\)/u;
+        if (localName !== importedName || !invocation.test(source)) continue;
+        const service = ts.createSourceFile(moduleFile, readFileSync(moduleFile, "utf8"), ts.ScriptTarget.Latest, true);
+        const handler = service.statements.find((s): s is ts.FunctionDeclaration =>
+          ts.isFunctionDeclaration(s) && s.name?.text === importedName);
+        const body = handler?.body?.getText(service) || "";
+        assert.match(body, /const auth\s*=\s*await authorizeAdminCapability\(request,[^;]+;\s*if\s*\(!auth\.ok\)\s*return auth\.response;/u);
+        if (importedName === "resolveIncident") assert.match(body, /"security\.manage",\s*\{\s*requireStepUp:\s*true/u);
+        else assert.match(body, /"logs\.export"\s*:\s*mode\s*===\s*"incidents"\s*\?\s*"logs\.view"\s*:\s*"members\.view"/u);
+        imports.push({ localName, file: moduleFile });
+        continue;
+      }
       if (!/^(?:create.*Handler|.*RouteHandler|withAdminAuth|authorizeAdminToken|authorizeAdminCapability|verifyAdminToken|requireCommerceAdmin|memberFeedback)$/u.test(importedName)) continue;
       if (!new RegExp(`\\b${localName}\\s*\\(`, "u").test(source)) continue;
       imports.push({ localName, file: moduleFile });
@@ -159,6 +175,7 @@ async function main() {
   assert.equal(delegatedHandlerImports("import { PUT } from '../route'; export async function GET() { return null; }", fixturePath).length, 0, "an unused guarded import cannot authorize an unguarded handler");
   assert.equal(delegatedHandlerImports("export { helper } from '../route';", fixturePath).length, 0, "non-handler re-exports are not authorization evidence");
   const routes = routeFiles("src/app/api/admin");
+  assert.equal(delegatedHandlerImports("import { review } from '@/lib/server/operating-review-service'; export async function POST() { return null; }", fixturePath).length, 0);
   const delegatedRouteEvidence: Array<{ route: string; files: string[] }> = [];
   const currentAdminGuard = /\b(?:authorizeAdminToken|authorizeAdminCapability|verifyAdminToken|withAdminAuth|requireCommerceAdmin)\b/u;
   for (const file of routes) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { CamiSelfRedemption, type SelfRedemptionCard } from "@/components/admin/cami-self-redemption";
 import { CamiAmountFields } from "@/components/admin/cami-amount-fields";
 import { parseCamiAmount } from "@/lib/cami-amount";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
@@ -45,7 +46,13 @@ export default function CamiTab({ token, users, focusUserId = "", focusUserLabel
   const [createForm, setCreateForm] = useState({ count: 1, profileKey: '', profileVersion: 0, expires_days: 30, prefix: 'AH' });
   const [camiPackages, setCamiPackages] = useState<CamiPackageOption[]>([]);
   const [creating, setCreating] = useState(false);
-  const [createResult, setCreateResult] = useState<{ batch_id: string; codes: string[]; created: number } | null>(null);
+  const [createResult, setCreateResult] = useState<{
+    batch_id: string; codes: string[]; cardIds: string[]; created: number; kind: "membership" | "recharge";
+    package: { name: string; credits: number; cashAmount: number };
+  } | null>(null);
+  const [selfCard, setSelfCard] = useState<SelfRedemptionCard | null>(null);
+  const canRedeemSelf = canManagePackages && canAdjustWallet && !stockOnly && Boolean(token);
+  useEffect(() => { setSelfCard(null); }, [token, canRedeemSelf]);
   const [revealedCamiIds, setRevealedCamiIds] = useState<Set<string>>(() => new Set());
   const [revealedStockCodes, setRevealedStockCodes] = useState<Record<string, string>>({});
   const [revealingStockId, setRevealingStockId] = useState("");
@@ -261,6 +268,7 @@ export default function CamiTab({ token, users, focusUserId = "", focusUserLabel
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || data.success !== true) throw new Error(data.error || "生成结果未确认，请刷新库存核对。");
+      setRevealedCamiIds(new Set());
       setCreateResult(data);
       void loadCodes();
     } catch (error) {
@@ -426,6 +434,14 @@ export default function CamiTab({ token, users, focusUserId = "", focusUserLabel
         </div>
       </div>
 
+      {canRedeemSelf && token && selfCard && (
+        <CamiSelfRedemption card={selfCard} token={token} onClose={() => setSelfCard(null)}
+          onRedeemed={() => {
+            setCreateResult(null);
+            setRevealedCamiIds(new Set());
+            refreshCards();
+          }} />
+      )}
       {manageCardsError && <p role="alert" className="mb-3 text-sm text-rose-700">{manageCardsError}</p>}
       {assignmentNotice && <p role="status" className="mb-4 rounded-lg bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700">{assignmentNotice}</p>}
       {stockOnly && (
@@ -468,7 +484,7 @@ export default function CamiTab({ token, users, focusUserId = "", focusUserLabel
             {!isRechargeCard && onOpenTemplates && <button type="button" className={btnGhost} onClick={onOpenTemplates}>配置权益卡</button>}
           </div>
           <p data-testid="cami-package-boundary" className="text-xs text-[var(--muted-foreground)]">
-            {isRechargeCard ? "兑换后直接存入现金或积分钱包。" : "兑换后按当前权益卡版本开通会员。"}
+            {isRechargeCard ? "正式会员、超级 VIP 和管理员通用，只增加现金或积分，不改变会员等级和有效期。" : "学员首次开通会员时按卡上权益激活。管理员可自兑，保留后台权限。"}
           </p>
           <div className="grid grid-cols-3 gap-4">
             {!isRechargeCard && <div>
@@ -504,7 +520,7 @@ export default function CamiTab({ token, users, focusUserId = "", focusUserLabel
           {!isRechargeCard && selectedCreatePackage && (
             <div data-testid="cami-package-template-preview" className="grid grid-cols-3 gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-xs">
               <div><p className="text-[var(--muted-foreground)]">会员期限</p><p className="mt-1 font-semibold">{selectedCreatePackage.durationDays === 0 ? "长期有效" : selectedCreatePackage.durationDays + " 天"}</p></div>
-              <div><p className="text-[var(--muted-foreground)]">兑换到账</p><p className="mt-1 font-semibold">{(issueCredits ?? 0).toLocaleString()} 积分 · ¥{(issueCash ?? 0).toFixed(2)}</p></div>
+              <div><p className="text-[var(--muted-foreground)]">兑换到账</p><p className="mt-1 font-semibold">{Number(issueCredits ?? 0)} 积分 · ¥{(issueCash ?? 0).toFixed(2)}</p></div>
               <div><p className="text-[var(--muted-foreground)]">访问权限</p><p className="mt-1 font-semibold">{selectedCreatePackage.featureNavigationKeys.length} 项业务 · {selectedCreatePackage.agentNavigationKeys.length} 个智能体分类</p>
                 {selectedCreatePackage.agentNavigationKeys.length > 0 && <p className="mt-1 break-words text-[var(--muted-foreground)]">{selectedCreatePackage.agentNavigationKeys.map(key => camiCategoryNames[key] || "历史分类").join("、")}</p>}
               </div>
@@ -518,7 +534,7 @@ export default function CamiTab({ token, users, focusUserId = "", focusUserLabel
               <div role="dialog" aria-modal="true" aria-label="核对生成卡密" className="w-full max-w-lg space-y-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
                 <h4 className="text-lg font-semibold">核对生成卡密</h4>
                 <p className="text-sm">将生成 <strong>{createForm.count}</strong> 张{isRechargeCard ? "钱包充值卡" : "「" + selectedCreatePackage?.name + "」激活卡"}。</p>
-                <p className="text-sm">每张到账 <strong>¥{(issueCash ?? 0).toFixed(2)}</strong> 现金和 <strong>{(issueCredits ?? 0).toLocaleString()}</strong> 积分。</p>
+                <p className="text-sm">每张到账 <strong>¥{(issueCash ?? 0).toFixed(2)}</strong> 现金和 <strong>{Number(issueCredits ?? 0)}</strong> 积分。</p>
                 <p className="text-sm text-[var(--muted-foreground)]">卡密{createForm.expires_days === 0 ? "长期有效" : createForm.expires_days + " 天后过期"}。</p>
                 <div className="flex justify-end gap-2">
                   <button type="button" className={btnGhost} onClick={() => setCreateConfirm(false)}>取消</button>
@@ -537,6 +553,11 @@ export default function CamiTab({ token, users, focusUserId = "", focusUserLabel
               <div className="max-h-[200px] overflow-y-auto text-xs text-[var(--muted-foreground)] space-y-0.5">
                 {createResult.codes.map((c, i) => (
                   <div key={i} className="flex items-center gap-1.5 group">
+                    {canRedeemSelf && createResult.cardIds?.[i] && (
+                      <button type="button" className="shrink-0 py-1 font-semibold text-blue-600 hover:underline"
+                        onClick={() => setSelfCard({ id: createResult.cardIds[i], name: createResult.package.name,
+                          recharge: createResult.kind === "recharge", credits: createResult.package.credits, cash: createResult.package.cashAmount })}>兑给自己</button>
+                    )}
                     <span className="font-mono tracking-wider">{revealedCamiIds.has(`new-${i}`) ? c : maskCamiCode(c)}</span>
                     <button type="button" onClick={() => toggleCamiReveal(`new-${i}`)} className="shrink-0 rounded px-1 text-[10px] font-bold text-emerald-500 hover:bg-emerald-500/10">{revealedCamiIds.has(`new-${i}`) ? "隐藏" : "显示"}</button>
                     <button
@@ -629,10 +650,10 @@ export default function CamiTab({ token, users, focusUserId = "", focusUserLabel
                 <td className="py-2 px-3 text-xs">
                   {c.card_kind !== "recharge" && c.duration_days === 0 && <span className="font-medium text-[var(--foreground)]">长期会员</span>}
                   {c.card_kind !== "recharge" && c.duration_days > 0 && <span className="font-medium text-[var(--foreground)]">{c.duration_days} 天会员</span>}
-                  {(c.credits > 0 || c.cash_balance > 0) && <p className="mt-1 text-[10px] text-[var(--muted-foreground)]">{Number(c.credits || 0).toLocaleString()} 积分 · ¥{Number(c.cash_balance || 0).toFixed(2)}</p>}
+                  {(c.credits > 0 || c.cash_balance > 0) && <p className="mt-1 text-[10px] text-[var(--muted-foreground)]">{Number(c.credits || 0)} 积分 · ¥{Number(c.cash_balance || 0).toFixed(2)}</p>}
                 </td>
                 <td className="py-2 px-3 text-xs">
-                  {c.card_kind === "recharge" ? "钱包到账" : c.profile_key
+                  {c.card_kind === "recharge" ? "各等级通用 · 仅钱包到账" : c.profile_key
                     ? <details><summary className="cursor-pointer">{c.feature_navigation_keys?.length || 0} 项业务 · {c.allowed_categories?.length || 0} 个智能体分类</summary>
                       {c.allowed_category_names?.length ? <p className="mt-1 break-words text-[var(--muted-foreground)]">{c.allowed_category_names.join("、")}</p> : null}
                     </details>
@@ -652,7 +673,12 @@ export default function CamiTab({ token, users, focusUserId = "", focusUserLabel
                 </td>
                 <td className="py-2 px-3">
                   {!c.is_used && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {canRedeemSelf && c.available_for_copy && (c.card_kind === "recharge" || c.profile_key) && (
+                        <button type="button" className="whitespace-nowrap text-xs font-semibold text-blue-600 hover:underline"
+                          onClick={() => setSelfCard({ id: c.id, name: c.plan_name, recharge: c.card_kind === "recharge",
+                            credits: c.credits, cash: c.cash_balance })}>兑给自己</button>
+                      )}
                       {canSendCard(c) && <button onClick={() => { if (!canManagePackages) { onRequestUnlock?.(); return; } setAssigningCard(c); setAssignmentUserId(focusUserId && assignableUsers.some((user) => user.id === focusUserId) ? focusUserId : ""); setAssignmentPassword(""); setAssignmentConfirmed(false); setAssignmentError(""); setAssignmentContext(null); }} className="text-xs font-semibold text-emerald-600 hover:text-emerald-500">发送激活卡</button>}
                       {canManagePackages && c.available_for_copy && <button type="button" onClick={() => void copyStock(c.batch_id)} disabled={copyingStock} className="text-xs text-blue-500 hover:text-blue-400">复制批次</button>}
                       {canManagePackages && !c.assigned_to && <button type="button" onClick={() => void handleDeleteBatch(c.batch_id)} className="text-xs text-red-500 hover:text-red-400">删除批次库存</button>}

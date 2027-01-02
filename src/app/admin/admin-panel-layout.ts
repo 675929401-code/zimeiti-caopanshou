@@ -25,6 +25,7 @@ export const panelLayouts = {
   security: "overview",
   "guard-logs": "ledger",
   "login-logs": "ledger",
+  "incident-review": "ledger",
   "super-admin": "directory",
 } as const;
 

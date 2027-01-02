@@ -3,7 +3,7 @@
 const DATABASE_CONTRACT_SOURCE = {
   "schemaVersion": 1,
   "contractId": "zimeiti-caopanshou-production-database-v1",
-  "contractVersion": "20261104010000",
+  "contractVersion": "20270101093000",
   "openApiProfile": "public",
   "probeMode": "read-only-postgrest-openapi",
   "requiredProbeRole": "service_role",
@@ -135,6 +135,31 @@ const DATABASE_CONTRACT_SOURCE = {
           "version": "20261104010000",
           "file": "supabase/migrations/20261104010000_reviewed_text_history.sql",
           "sha256": "33a61d1a6fe41b029945ee26bd290014b8767c0fa3271f4c564a7fb1bb8aca42"
+        },
+        {
+          "version": "20261231124500",
+          "file": "supabase/migrations/20261231124500_agent_avatar_owner_type.sql",
+          "sha256": "a680394e1a3e85156f6517bfc44f1b87b415f4100981b2a18b8cf006e98f21d5"
+        },
+        {
+          "version": "20261231143000",
+          "file": "supabase/migrations/20261231143000_cami_admin_self_redemption.sql",
+          "sha256": "c85e66f9211a6b67f2eed7b1c161a3441c921787925ac9a7b433e41ec9801d40"
+        },
+        {
+          "version": "20261231151000",
+          "file": "supabase/migrations/20261231151000_operating_review.sql",
+          "sha256": "de0cb5fa55708b12055ca4bf32a16baa63dd896a0a7584ecaf0d13cea44dc081"
+        },
+        {
+          "version": "20270101050000",
+          "file": "supabase/migrations/20270101050000_feishu_business_bridge.sql",
+          "sha256": "5ab3063c0476319ea5f2e6f0623ffde5e8ed7e23dcb7864568c6672afd92eb78"
+        },
+        {
+          "version": "20270101093000",
+          "file": "supabase/migrations/20270101093000_managed_service_grants.sql",
+          "sha256": "323c2507a73bf0c8a8e51cb02610d4eba0e553e4c2cf6a9dfc5ebe805a597499"
         }
       ]
     },
@@ -346,6 +371,226 @@ const DATABASE_CONTRACT_SOURCE = {
           {
             "name": "updated_at",
             "type": "timestamp with time zone"
+          }
+        ],
+        "requiredConstraints": []
+      },
+      {
+        "relation": "public.feishu_account_bindings",
+        "rlsRequired": true,
+        "forbiddenPrivilegePrincipals": [
+          "PUBLIC",
+          "anon",
+          "authenticated"
+        ],
+        "requiredColumns": [
+          {
+            "name": "id",
+            "type": "uuid"
+          },
+          {
+            "name": "tenant_key",
+            "type": "text"
+          },
+          {
+            "name": "union_id",
+            "type": "text"
+          },
+          {
+            "name": "user_id",
+            "type": "text"
+          },
+          {
+            "name": "auth_session_id",
+            "type": "text"
+          },
+          {
+            "name": "step_up_hash",
+            "type": "text"
+          },
+          {
+            "name": "expires_at",
+            "type": "timestamp with time zone"
+          },
+          {
+            "name": "revoked_at",
+            "type": "timestamp with time zone"
+          },
+          {
+            "name": "created_at",
+            "type": "timestamp with time zone"
+          },
+          {
+            "name": "updated_at",
+            "type": "timestamp with time zone"
+          }
+        ],
+        "requiredConstraints": []
+      },
+      {
+        "relation": "public.feishu_bridge_nonces",
+        "rlsRequired": true,
+        "forbiddenPrivilegePrincipals": [
+          "PUBLIC",
+          "anon",
+          "authenticated"
+        ],
+        "requiredColumns": [
+          {
+            "name": "nonce",
+            "type": "uuid"
+          },
+          {
+            "name": "actor_hash",
+            "type": "text"
+          },
+          {
+            "name": "expires_at",
+            "type": "timestamp with time zone"
+          },
+          {
+            "name": "created_at",
+            "type": "timestamp with time zone"
+          }
+        ],
+        "requiredConstraints": []
+      },
+      {
+        "relation": "public.feishu_export_jobs",
+        "rlsRequired": true,
+        "forbiddenPrivilegePrincipals": [
+          "PUBLIC",
+          "anon",
+          "authenticated"
+        ],
+        "requiredColumns": [
+          {
+            "name": "id",
+            "type": "uuid"
+          },
+          {
+            "name": "binding_id",
+            "type": "uuid"
+          },
+          {
+            "name": "user_id",
+            "type": "text"
+          },
+          {
+            "name": "request_key",
+            "type": "text"
+          },
+          {
+            "name": "dataset",
+            "type": "text"
+          },
+          {
+            "name": "criteria",
+            "type": "jsonb"
+          },
+          {
+            "name": "state",
+            "type": "text"
+          },
+          {
+            "name": "row_count",
+            "type": "integer"
+          },
+          {
+            "name": "payload",
+            "type": "jsonb"
+          },
+          {
+            "name": "error_code",
+            "type": "text"
+          },
+          {
+            "name": "expires_at",
+            "type": "timestamp with time zone"
+          },
+          {
+            "name": "lease_id",
+            "type": "uuid"
+          },
+          {
+            "name": "lease_until",
+            "type": "timestamp with time zone"
+          },
+          {
+            "name": "created_at",
+            "type": "timestamp with time zone"
+          },
+          {
+            "name": "completed_at",
+            "type": "timestamp with time zone"
+          }
+        ],
+        "requiredConstraints": []
+      },
+      {
+        "relation": "public.feishu_bridge_audit",
+        "rlsRequired": true,
+        "forbiddenPrivilegePrincipals": [
+          "PUBLIC",
+          "anon",
+          "authenticated"
+        ],
+        "requiredColumns": [
+          {
+            "name": "id",
+            "type": "bigint"
+          },
+          {
+            "name": "actor_hash",
+            "type": "text"
+          },
+          {
+            "name": "user_id",
+            "type": "text"
+          },
+          {
+            "name": "operation",
+            "type": "text"
+          },
+          {
+            "name": "resource_id",
+            "type": "text"
+          },
+          {
+            "name": "outcome",
+            "type": "text"
+          },
+          {
+            "name": "created_at",
+            "type": "timestamp with time zone"
+          }
+        ],
+        "requiredConstraints": []
+      },
+      {
+        "relation": "public.operation_fault_resolutions",
+        "rlsRequired": true,
+        "forbiddenPrivilegePrincipals": [
+          "PUBLIC",
+          "anon",
+          "authenticated"
+        ],
+        "requiredColumns": [
+          {
+            "name": "fingerprint",
+            "type": "text"
+          },
+          {
+            "name": "fixed_version",
+            "type": "text"
+          },
+          {
+            "name": "fixed_at",
+            "type": "timestamp with time zone"
+          },
+          {
+            "name": "fixed_by",
+            "type": "text"
           }
         ],
         "requiredConstraints": []
@@ -862,7 +1107,7 @@ const DATABASE_CONTRACT_SOURCE = {
           "public.agent_catalog_canonical_json_v1(jsonb)": "d230b4e4ffe6d8204ee4ac3d2030dc30f8b26dedeab14b6ea8d00e3dc03f564e",
           "public.agent_catalog_projection_v1(public.agents)": "1d9fb6ba4019d6986a0758b6fc17476a577d5b65ed25f01aafb22b47f0cffe9a",
           "public.agent_catalog_utf16_v1(text)": "270e80afa92c2812d68b90fc1a70d55df9937faf5a01f9c3ca380197a95638ef",
-          "public.apply_agent_catalog_publication_v1(text,text,jsonb,jsonb,text,jsonb)": "adce1c197ddc88308fa6a90592788be9900d79af38224447af8ced2a72a76a70",
+          "public.apply_agent_catalog_publication_v1(text,text,jsonb,jsonb,text,jsonb)": "386c1c8b8fd620ebccb8eaef563935d68ec267b1f962a1ad9e6785e23a00d001",
           "public.read_agent_catalog_model_guard_v1(uuid)": "36020454bff4674a0c96a990386af6976afc0dcd7d1f9911d64187ff5160fbf6",
           "public.read_agent_catalog_publication_index_v1(text,text)": "dc85077a7303db4c48dcf1caf024e85fbdec7568fbc08f16a64ff2a213b78af8",
           "public.read_agent_catalog_publication_v1(text)": "a029625e856f9af4eade0ef45d2d6e1325f6b97af6ac6cda70a12776cf8b9434"
@@ -992,6 +1237,34 @@ const DATABASE_CONTRACT_SOURCE = {
           "public.lock_reviewed_deepseek_history_v1(text,uuid,text,text,text)": "3b44fd5bfcd0b7603207016c415952234e0618f22f09a04a6b6e5d6879b6f3a9",
           "public.lock_reviewed_text_activation_owner_v1(text,text)": "01138d5cee7c9a8d23babef02fd0288db35f04a3150e0db9d19c90919e9aae2d"
         }
+      },
+      {
+        "id": "feishu-business-bridge",
+        "ownerRelation": "public.feishu_export_jobs",
+        "ownerMustMatchRelationOwner": true,
+        "securityDefinerRequired": false,
+        "searchPath": [
+          "pg_catalog",
+          "public"
+        ],
+        "requiredNonOwnerExecuteGrantees": [
+          "service_role"
+        ],
+        "allowedEffectiveExecutePrincipals": [
+          "function_owner",
+          "service_role"
+        ],
+        "superuserInherentPrivilegeExcluded": true,
+        "forbiddenExecutePrincipals": [
+          "PUBLIC",
+          "anon",
+          "authenticated"
+        ],
+        "functions": [
+          "public.claim_feishu_export(uuid,text,text,text,jsonb)",
+          "public.maintain_feishu_bridge()",
+          "public.feishu_business_snapshot(text,date,date,text[])"
+        ]
       }
     ],
     "functionDependencyEdges": [
@@ -2410,6 +2683,76 @@ const DATABASE_CONTRACT_SOURCE = {
         "package_assignment_id",
         "result",
         "created_at"
+      ]
+    },
+    {
+      "name": "feishu_account_bindings",
+      "feature": "feishu-per-actor-business-bridge",
+      "columns": [
+        "id",
+        "tenant_key",
+        "union_id",
+        "user_id",
+        "auth_session_id",
+        "step_up_hash",
+        "expires_at",
+        "revoked_at",
+        "created_at",
+        "updated_at"
+      ]
+    },
+    {
+      "name": "feishu_bridge_nonces",
+      "feature": "feishu-per-actor-business-bridge",
+      "columns": [
+        "nonce",
+        "actor_hash",
+        "expires_at",
+        "created_at"
+      ]
+    },
+    {
+      "name": "feishu_export_jobs",
+      "feature": "feishu-per-actor-business-bridge",
+      "columns": [
+        "id",
+        "binding_id",
+        "user_id",
+        "request_key",
+        "dataset",
+        "criteria",
+        "state",
+        "row_count",
+        "payload",
+        "error_code",
+        "expires_at",
+        "lease_id",
+        "lease_until",
+        "created_at",
+        "completed_at"
+      ]
+    },
+    {
+      "name": "feishu_bridge_audit",
+      "feature": "feishu-per-actor-business-bridge",
+      "columns": [
+        "id",
+        "actor_hash",
+        "user_id",
+        "operation",
+        "resource_id",
+        "outcome",
+        "created_at"
+      ]
+    },
+    {
+      "name": "operation_fault_resolutions",
+      "feature": "operating-review",
+      "columns": [
+        "fingerprint",
+        "fixed_version",
+        "fixed_at",
+        "fixed_by"
       ]
     }
   ],
@@ -4028,6 +4371,99 @@ const DATABASE_CONTRACT_SOURCE = {
         "p_actor",
         "p_step_hash"
       ]
+    },
+    {
+      "name": "claim_feishu_export",
+      "feature": "feishu-per-actor-business-bridge",
+      "arguments": [
+        "p_binding",
+        "p_user",
+        "p_key",
+        "p_dataset",
+        "p_criteria"
+      ]
+    },
+    {
+      "name": "maintain_feishu_bridge",
+      "feature": "feishu-per-actor-business-bridge",
+      "arguments": []
+    },
+    {
+      "name": "feishu_business_snapshot",
+      "feature": "feishu-per-actor-business-bridge",
+      "arguments": [
+        "p_dataset",
+        "p_start",
+        "p_end",
+        "p_roster"
+      ]
+    },
+    {
+      "name": "review_cards",
+      "feature": "operating-review",
+      "arguments": [
+        "p_members",
+        "p_all",
+        "p_q"
+      ]
+    },
+    {
+      "name": "review_orders",
+      "feature": "operating-review",
+      "arguments": [
+        "p_members",
+        "p_q"
+      ]
+    },
+    {
+      "name": "review_jobs",
+      "feature": "operating-review",
+      "arguments": [
+        "p_members",
+        "p_start",
+        "p_end",
+        "p_finance",
+        "p_models",
+        "p_q",
+        "p_live"
+      ]
+    },
+    {
+      "name": "review_faults",
+      "feature": "operating-review",
+      "arguments": [
+        "p_start",
+        "p_end",
+        "p_refs",
+        "p_finance"
+      ]
+    },
+    {
+      "name": "review_receipts",
+      "feature": "operating-review",
+      "arguments": [
+        "p_members",
+        "p_q"
+      ]
+    },
+    {
+      "name": "review_retention",
+      "feature": "operating-review",
+      "arguments": [
+        "p_members",
+        "p_start",
+        "p_end"
+      ]
+    },
+    {
+      "name": "review_resolve",
+      "feature": "operating-review",
+      "arguments": [
+        "p_signature",
+        "p_seen",
+        "p_version",
+        "p_actor"
+      ]
     }
   ],
   "forbiddenRpcs": [
@@ -4221,6 +4657,18 @@ const DATABASE_CONTRACT_SOURCE = {
       "blocksWhen": [
         "asset operation history or unknown submission evidence would be removed",
         "RLS owner or service-only RPC permissions differ from reviewed contract"
+      ]
+    },
+    {
+      "forwardMigration": "supabase/migrations/20270101050000_feishu_business_bridge.sql",
+      "mode": "forward-repair-only-after-activation",
+      "preserves": [
+        "existing website users and wallet transactions",
+        "Feishu bindings, owner-linked export receipts and audit history"
+      ],
+      "blocksWhen": [
+        "old bindings or export receipts would be removed",
+        "per-user authorization or RLS differs from reviewed contract"
       ]
     }
   ],

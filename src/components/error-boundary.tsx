@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { reportClientRenderError } from "@/lib/client-error-telemetry";
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -11,6 +12,7 @@ interface ErrorBoundaryProps {
 interface ErrorBoundaryState {
   hasError: boolean;
   error: Error | null;
+  faultId?: string | null;
 }
 
 export class ErrorBoundary extends React.Component<
@@ -27,12 +29,13 @@ export class ErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo): void {
-    console.error("[ErrorBoundary] Caught error:", error.message, errorInfo.componentStack);
+    console.error("[ErrorBoundary] 渲染异常");
+    void reportClientRenderError().then(faultId => { if (this.state.error === error) this.setState({ faultId }); });
     this.props.onError?.(error, errorInfo);
   }
 
   handleReset = (): void => {
-    this.setState({ hasError: false, error: null });
+    this.setState({ hasError: false, error: null, faultId: null });
   };
 
   render(): React.ReactNode {
@@ -64,6 +67,7 @@ export class ErrorBoundary extends React.Component<
           <p className="text-sm text-gray-500 mb-4 max-w-md">
             此模块暂时无法显示，请刷新页面重试。如问题持续存在，请联系管理员。
           </p>
+          {this.state.faultId && <p className="mb-3 select-all text-sm">故障号 {this.state.faultId}</p>}
           <button
             onClick={this.handleReset}
             className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"

@@ -121,6 +121,31 @@ async function main() {
   let calls = 0;
   const reader = async (url: string) => { calls++; assert.equal(url, "https://gaorui.cc/v1/models"); return { data: [{ id: "omni_flash_10s" }] }; };
   const request = { apiEndpoint: "https://gaorui.cc/v1", apiKey: "fixture-only", modelName: "omni_flash_10s" };
+  const lc = { ...request, apiEndpoint: "https://n.lconai.com/", modelName: "wan3.0-video-prime" };
+  for (const modelName of ["wan3.0-video-prime", "seedance-2-0-mini-480p-i2v", "seedance-2-0-mini-720p-i2v",
+    "seedance-2-0-fast-720p-i2v", "seedance-2-5-480p-i2v", "seedance-2-5-720p-i2v"]) {
+    const detection = await autoDetectVideoProtocol({ ...lc, modelName }, async (url, value) => {
+      assert.equal(url, "https://n.lconai.com/v1/models");
+      assert.equal(value, lc.apiKey);
+      return { data: [{ id: modelName }] };
+    });
+    assert.equal(detection.success, true, modelName);
+    assert.equal(detection.protocolType, "newapi_video");
+    assert.match(detection.protocolName, /LC/);
+    assert.equal(detection.liveTest?.tested, false);
+  }
+  const missingLc = await autoDetectVideoProtocol({ ...lc, apiEndpoint: lc.apiEndpoint + "v1/" },
+    async () => ({ data: [{ id: "wan3.0-video-prime-preview" }] }));
+  assert.equal(missingLc.modelExists, false);
+  assert.equal(missingLc.success, false);
+  let unexpectedLcReads = 0;
+  for (const patch of [{ apiEndpoint: "https://other.n.lconai.com/" }, { apiEndpoint: "https://n.lconai.com:8443/" },
+    { apiEndpoint: "https://n.lconai.com/unknown" }, { apiEndpoint: "http://n.lconai.com/" },
+    { modelName: "wan3.0-video-prime-preview" }, { modelName: "seedance-2-5-4k-i2v" }]) {
+    const result = await autoDetectVideoProtocol({ ...lc, ...patch }, async () => { unexpectedLcReads++; return {}; });
+    assert.equal(result.success, false);
+  }
+  assert.equal(unexpectedLcReads, 0);
   const match = await autoDetectVideoProtocol(request, reader);
   assert.equal(match.success, true); assert.equal(match.keyValid, true); assert.equal(match.modelExists, true); assert.equal(match.protocolType, "gaorui_video"); assert.equal(match.liveTest?.tested, false);
   const typo = await autoDetectVideoProtocol({ ...request, modelName: "omni_flash" }, reader);
@@ -181,6 +206,7 @@ async function main() {
   }
   assert.equal(unexpectedAliasReads, 0, "nearby IDs and non-exact station hosts cannot trigger credential-bearing catalogue reads");
   const ui = await verifyActualDialogConsumers();
-  console.log(JSON.stringify({ passed: true, ...ui, triStateTransportAndHttpCases: 12, malformedCatalogCases: 8, exactNativeAliasCases: 2, nativeAliasAuthCases: 4, nearbyAliasAndHostDenials: 10, realNetworkRequests: 0, generationRequests: 0, databaseWrites: 0 }));
+  console.log(JSON.stringify({ passed: true, ...ui, lcExactModels: 6, lcRejectedEndpointsOrModels: 6, lcMissingFromCatalog: 1,
+    triStateTransportAndHttpCases: 12, malformedCatalogCases: 8, exactNativeAliasCases: 2, nativeAliasAuthCases: 4, nearbyAliasAndHostDenials: 10, realNetworkRequests: 0, generationRequests: 0, databaseWrites: 0 }));
 }
 void main();

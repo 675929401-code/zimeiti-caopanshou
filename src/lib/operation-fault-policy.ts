@@ -5,6 +5,26 @@ const routeFamilies = [
   "youcai", "digital-human", "publish-center", "system",
 ] as const;
 
+// Only fixed route segments may become searchable actions. Never include dynamic path pieces.
+const actions = new Set([
+  "admin/operating-dashboard","admin/operating-review","admin/incident-review","admin/cami",
+  "admin/users","admin/models","admin/agents","admin/credits","admin/payment","admin/settings",
+  "admin/access-control","admin/member-feedback","admin/invitations","admin/benefit-packages",
+  "admin/announcements","admin/white-label","admin/storyboard-delivery","admin/billing-audit",
+  "payment/create","payment/notify","payment/status","payment/refund","payment/methods",
+  "video/generate","video/poll","video/request-status","video/status","video/tasks","image/generate","voice/tts","llm/chat",
+  "storyboard/projects","storyboard-workbench/projects","auth/login","auth/register",
+]);
+export function browserFaultAction(path: string, method?: string) {
+  const parts = path.split("/").slice(2,4).join("/");
+  const base = actions.has(parts) ? parts.replace("/", ".") : safeFaultRoute(path)?.slice(5) || "system";
+  return base + "." + (method && /^(GET|POST|PATCH|PUT|DELETE)$/.test(method) ? method.toLowerCase() : "request");
+}
+export function faultPage(path: string) {
+  const segment = path.split("/")[1];
+  return ["admin","profile","video","image","storyboard","storyboard-workbench","commerce","cover","voice","media-history","tools","payment","chat","publish-center","login","home"].includes(segment) ? segment : path === "/" ? "home" : "other";
+}
+
 const SAFE_OPERATION = /^[a-z][a-z0-9_.:-]{1,79}$/u;
 const SAFE_FAULT_CODE = /^[A-Z][A-Z0-9_]{1,79}$/u;
 const SAFE_RECORD_ID = /^(?:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}|[a-f0-9]{64})$/iu;

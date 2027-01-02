@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { rechargeTimes } from "@/lib/server/recharge-receipts";
 import { Buffer } from "node:buffer";
 import { verifyToken } from "@/lib/auth";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
@@ -230,6 +231,7 @@ export async function GET(request: Request) {
         }
       }
     }
+    const creditedTimes = await rechargeTimes(database, userId, page);
     const notifications = page.map((row) => ({
       id: String(row.id || ""),
       type: String(row.type || "system"),
@@ -241,6 +243,7 @@ export async function GET(request: Request) {
       cami_status: activationStatus.get(String(row.id)) ?? null,
       is_read: row.is_read === true,
       created_at: String(row.created_at || ""),
+      credited_at: creditedTimes.get(String(row.id)) ?? null,
       read_at: row.read_at ? String(row.read_at) : null,
       metadata: row.metadata && typeof row.metadata === "object" ? row.metadata : {},
     }));
@@ -260,6 +263,29 @@ export async function GET(request: Request) {
   }
 }
 
+type RechargeReference = { kind: "cami" | "online"; ref: string };
+
+// Resolve one receipt in the signed-in account. Never infer it from amount, date or most recent message.
+async function findRechargeNotice(userId: string, reference: RechargeReference) {
+  const db = getSupabaseAdminClient();
+  let lookup = db.from("user_notifications").select("id")
+    .eq("user_id", userId).eq("type", "wallet_recharge");
+  if (reference.kind === "cami") {
+    const { data, error } = await db.from("cami_codes").select("redemption_notification_id")
+      .eq("used_by", userId).eq("card_kind", "recharge").eq("is_used", true)
+      .eq("redemption_request_key", reference.ref).limit(2);
+    if (error) throw error;
+    if (data?.length !== 1 || !data[0].redemption_notification_id) return null;
+    lookup = lookup.eq("id", data[0].redemption_notification_id).eq("metadata->>source", "cami_recharge");
+  } else {
+    lookup = lookup.eq("metadata->>source", "online_recharge")
+      .eq("metadata->>dedupe_key", "online-recharge:" + reference.ref);
+  }
+  const { data, error } = await lookup.limit(2);
+  if (error) throw error;
+  return data?.length === 1 && typeof data[0].id === "string" && data[0].id ? data[0].id : null;
+}
+
 // PUT /api/notifications/user — 标记通知已读
 export async function PUT(request: Request) {
   try {
@@ -271,7 +297,18 @@ export async function PUT(request: Request) {
     }
     const markAllRead = body.markAllRead === true;
     let notificationId: string | null = null;
-    if (!markAllRead) {
+    let recharge: RechargeReference | undefined;
+    if ("recharge" in body) {
+      const input = body.recharge as Record<string, unknown> | null;
+      if (markAllRead || "notificationId" in body || !input || typeof input.ref !== "string"
+        || (input.kind !== "cami" && input.kind !== "online")
+        || !(input.kind === "cami" ? /^cami-(?:admin|profile|dialog):[a-zA-Z0-9_-]{8,100}$/u : CURSOR_ID_PATTERN).test(input.ref)) {
+        return NextResponse.json({error:"到账通知编号无效"}, {status:400});
+      }
+      recharge = {kind:input.kind,ref:input.ref};
+      notificationId = await findRechargeNotice(userId, recharge);
+      if (!notificationId) return NextResponse.json({error:"未找到对应的到账通知"}, {status:404});
+    } else if (!markAllRead) {
       if (typeof body.notificationId !== "string" || !body.notificationId.trim()) {
         return NextResponse.json({ error: "缺少通知 ID" }, { status: 400 });
       }
@@ -318,6 +355,7 @@ export async function PUT(request: Request) {
       notificationId: markAllRead ? null : receipt.id,
       readAt: receipt.readAt,
       alreadyRead,
+      ...(recharge ? {recharge} : {}),
       ...(markAllRead ? { updatedCount: rows.length, notificationIds: rows.map((row) => row.id) } : {}),
       message: markAllRead ? "全部标记已读" : "已标记阅读",
     });

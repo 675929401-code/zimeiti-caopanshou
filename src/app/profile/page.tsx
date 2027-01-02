@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCreditBalance } from "@/lib/wallet-display";
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, Suspense } from "react";
 import { MemberFeedbackPanel } from "@/components/member-feedback-panel";
 import { feedbackNoticeHref } from "@/lib/member-feedback";
@@ -8,6 +9,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ArrowLeft, ChevronRight, Coins, Copy, CreditCard, Check, Gift, Eye, EyeOff, ReceiptText, RefreshCw, UsersRound, Wallet } from "lucide-react";
+import { WalletCardReceipt } from "@/components/wallet-card-receipt";
+import { ACCOUNT_NOTICE_READ, announceNoticeRead, isRechargeNotice, rechargeTimeLabel } from "@/lib/recharge-notice-client";
 import { RechargeDialog } from "@/components/recharge-dialog";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ProfileTransactions, type ProfileTransaction } from "./profile-transactions";
@@ -171,7 +174,7 @@ function OverviewWallet({ kind, balance, totals, onRecharge }: {
     <section className={walletStyles.card} data-wallet={kind} aria-labelledby={"wallet-heading-" + kind}>
       <h3 className={walletStyles.header} id={"wallet-heading-" + kind}>{name}余额</h3>
       <div className={walletStyles.main}>
-        <p className={walletStyles.balance}>{format(balance)}{!cash && <span className={walletStyles.unit}>积分</span>}</p>
+        <p className={walletStyles.balance}>{cash ? format(balance) : formatCreditBalance(balance)}{!cash && <span className={walletStyles.unit}>积分</span>}</p>
         <Button size="sm" variant="outline" type="button" aria-haspopup="dialog" onClick={onRecharge}>{name}充值</Button>
       </div>
       <dl className={walletStyles.totals}>
@@ -338,6 +341,8 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
     message: string;
     kind?: "recharge" | "membership";
     alreadyRedeemed?: boolean;
+    client_request_id?: string;
+    credited_at?: string | null;
     credits?: number;
     cash_balance?: number;
     duration_days?: number | null;
@@ -476,7 +481,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
   const noticeCursor = noticeCursors[noticeCursors.length - 1];
   const [userNotifications, setUserNotifications] = useState<Array<{
     id: string; type: string; title: string; content: string;
-    has_cami_code: boolean; is_read: boolean; created_at: string; metadata?: Record<string, unknown>;
+    has_cami_code: boolean; is_read: boolean; created_at: string; credited_at?: string | null; metadata?: Record<string, unknown>;
     cami_status?: "redeemed" | "expired" | "unavailable" | null;
   }>>([]);
 
@@ -621,7 +626,11 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
   }, [activeSection, txType, txDirection]);
 
   useEffect(() => {
-    if (activeTab === "notifications") void loadUserNotifications();
+    if (activeTab !== "notifications") return;
+    const refresh=()=>void loadUserNotifications();
+    refresh();
+    window.addEventListener(ACCOUNT_NOTICE_READ,refresh);
+    return ()=>window.removeEventListener(ACCOUNT_NOTICE_READ,refresh);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, noticeCursor]);
 
@@ -750,6 +759,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
           ? { ...notification, cami_status: "redeemed" }
           : notification));
         alert(data.message || "会员激活成功！");
+        notifyPaymentCredited(token, true);
         // 标记通知已读
         await fetch("/api/notifications/user", {
           method: "PUT",
@@ -758,7 +768,6 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
         });
         if (!isCurrent()) return;
         void loadUserNotifications();
-        notifyPaymentCredited(token);
         await checkAuth();
         if (isCurrent()) await fetchAgents();
       } else {
@@ -781,11 +790,16 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
         body: JSON.stringify({ notificationId }),
       });
       if (!isCurrent()) return;
-      if (!response.ok) throw new Error("已读状态保存失败");
+      const receipt = await response.json();
+      if (!isCurrent()) return;
+      if (!response.ok || receipt?.success !== true || receipt.status !== "read" ||
+        receipt.notificationId !== notificationId || typeof receipt.readAt !== "string" || !Number.isFinite(Date.parse(receipt.readAt))) {
+        throw new Error("已读状态保存失败");
+      }
       setUserNotifications((current) => current.map((notification) => notification.id === notificationId
         ? { ...notification, is_read: true }
         : notification));
-      window.dispatchEvent(new Event("refresh-account-notifications"));
+      announceNoticeRead();
     } catch {
       if (!isCurrent()) return;
       alert("已读状态保存失败，请稍后重试");
@@ -1250,9 +1264,9 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
         setCamiResult({ success: false, message: data.error || "卡密兑换未完成，请核对后重试。" });
         return;
       }
-      setCamiResult(data);
+      setCamiResult({...data,client_request_id:requestId});
       setCamiCode("");
-      notifyPaymentCredited(token);
+      notifyPaymentCredited(token, data.kind === "membership");
       if (data.kind !== "recharge") {
         void checkAuth().then(() => { if (isCurrent()) return fetchAgents(); }).catch(() => undefined);
       }
@@ -1401,7 +1415,10 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
                       value={camiCode} onChange={event => setCamiCode(event.target.value.toUpperCase())} />
                     <Button type="submit" disabled={camiRedeeming || !camiCode.trim()}>{camiRedeeming ? "兑换中…" : "兑换"}</Button>
                   </form>
-                  {camiResult && <div role={camiResult.success ? "status" : "alert"} className={profileStyles.receipt}>
+                  {camiResult?.success && !camiResult.alreadyRedeemed && camiResult.kind==="recharge" && camiResult.client_request_id
+                    ? <WalletCardReceipt token={scope.token} requestId={camiResult.client_request_id} creditedAt={camiResult.credited_at}
+                      credits={Number(camiResult.credits||0)} cash={Number(camiResult.cash_balance||0)} onClose={()=>setCamiResult(null)}/>
+                    : camiResult && <div role={camiResult.success ? "status" : "alert"} className={profileStyles.receipt}>
                     <p>{camiResult.message}</p>
                     {camiResult.success && !camiResult.alreadyRedeemed && <ul>
                       {Number(camiResult.credits) > 0 && <li>+{camiResult.credits} 积分</li>}
@@ -1414,8 +1431,8 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
                   </div>}
                 </div>
                 <dl className={profileStyles.redeemGuide}>
-                  <dt>钱包充值卡</dt><dd>积分或现金到账</dd>
-                  <dt>会员激活卡</dt><dd>首次开通会员，按套餐发放权益</dd>
+                  <dt>钱包充值卡</dt><dd>各等级通用，只增加现金或积分</dd>
+                  <dt>会员激活卡</dt><dd>{user.role === "admin" ? "可自兑套餐权益，保留管理员权限" : "首次开通会员，按套餐发放权益"}</dd>
                 </dl>
               </div>
             </section>
@@ -1711,17 +1728,20 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
               {noticeRead === "ready" && userNotifications.length === 0 && <p className="py-4 text-sm text-[var(--text-secondary)]">暂无通知</p>}
               <div className="divide-y divide-[var(--border)]">
                   {userNotifications.filter(n => !noticeId || n.id === noticeId).map(n => (
-                    !noticeId ? <button key={n.id} type="button" onClick={() => setNoticeId(n.id)}
+                    !noticeId ? <button key={n.id} type="button" onClick={() => {
+                      setNoticeId(n.id);
+                      if (!n.is_read && isRechargeNotice(n)) void handleMarkUserNotificationRead(n.id);
+                    }}
                       className={profileStyles.messageRow}>
-                      <span className="min-w-0"><span className="block truncate text-sm font-semibold">{!n.is_read && <span className="mr-2 text-xs text-[var(--primary)]">未读</span>}{n.title}</span>
+                      <span className="min-w-0"><span className="block truncate text-sm font-semibold">{!n.is_read ? <span className="mr-2 text-xs text-[var(--primary)]">未读</span> : isRechargeNotice(n) && <span className="mr-2 text-xs text-[var(--text-secondary)]">已阅读</span>}{n.title}</span>
                         <span className="mt-1 block truncate text-xs text-[var(--text-secondary)]">{n.content}</span></span>
-                      <time className="text-xs text-[var(--text-secondary)]" dateTime={n.created_at}>{formatTime(n.created_at)}</time>
+                      <time className="text-xs text-[var(--text-secondary)]" dateTime={n.credited_at || n.created_at}>{isRechargeNotice(n) ? rechargeTimeLabel(n.credited_at, n.created_at) : formatTime(n.created_at)}</time>
                       <ChevronRight className="size-4" aria-hidden="true" />
                     </button> : <div key={n.id} className="py-2">
                       <div className="flex items-center gap-2 mb-2">
-                        {!n.is_read && <span className="w-2 h-2 rounded-full bg-[var(--primary)]" />}
+                        {!n.is_read ? <span className="w-2 h-2 rounded-full bg-[var(--primary)]" /> : isRechargeNotice(n) && <span className="text-xs text-emerald-600">已阅读</span>}
                         <span className="text-[var(--foreground)] font-medium text-sm">{n.title}</span>
-                        <span className="text-[var(--text-secondary)] text-xs ml-auto">{formatTime(n.created_at)}</span>
+                        <span className="text-[var(--text-secondary)] text-xs ml-auto">{isRechargeNotice(n) ? rechargeTimeLabel(n.credited_at, n.created_at) : formatTime(n.created_at)}</span>
                       </div>
                       {onlineRechargeNoticeHref(n) && <button type="button" className="fb-secondary" onClick={() => { if (!n.is_read) void handleMarkUserNotificationRead(n.id); router.push(onlineRechargeNoticeHref(n)!); }}>查看到账详情</button>}
                       {feedbackNoticeHref(n) && <button type="button" className="fb-secondary" onClick={() => { if (!n.is_read) void handleMarkUserNotificationRead(n.id); router.push(feedbackNoticeHref(n)!); }}>查看反馈</button>}

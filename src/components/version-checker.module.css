@@ -1,0 +1,65 @@
+.anchor {
+  --surface: var(--card, #fff);
+  --ink: var(--foreground, #18243a);
+  --muted: var(--muted-foreground, #53607a);
+  --line: var(--border, #dce3f0);
+  --action: var(--primary, #285be5);
+  --action-text: var(--primary-foreground, white);
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 9999;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink);
+  text-align: left;
+}
+.anchor[data-workspace="true"] {
+  --surface: var(--cb-surface, #fff);
+  --ink: var(--cb-ink, #18243a);
+  --muted: var(--cb-muted, #52627b);
+  --line: var(--cb-line, #dce3f0);
+  --action: #225ecc;
+  --action-text: white;
+}
+.panel, .anchor .compact {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: 0 9px 35px rgb(23 43 82 / 12%), 0 2px 6px rgb(23 43 82 / 5%);
+}
+.panel {
+  width: min(356px, calc(100vw - 44px));
+  padding: 18px 20px 16px;
+  border-radius: 16px;
+}
+.title, .actions, .anchor .compact, .actions a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.title { font-size: 16px; font-weight: 650; }
+.title svg, .compact svg { color: var(--action); }
+.panel p { margin: 7px 0 16px; color: var(--muted); font-size: 13px; }
+.anchor button, .actions a {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--ink);
+  border-radius: 8px;
+  font-weight: 550;
+  line-height: 20px;
+  padding: 7px 12px;
+  text-decoration: none;
+}
+.anchor .compact { padding: 7px 13px; border-radius: 999px; }
+.actions a { gap: 2px; padding-inline: 0; margin-right: auto; color: var(--muted); }
+.actions a:hover { color: var(--ink); }
+.actions button:not(.primary):hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.actions .primary { background: var(--action); color: var(--action-text); }
+.actions .primary:hover { filter: brightness(1.07); }
+.anchor :is(button, a):focus-visible { outline: 2px solid var(--action); outline-offset: 3px; }
+.actions :is(:disabled, [aria-disabled="true"]) { opacity: .65; cursor: wait; }
+@media (prefers-reduced-motion: no-preference) {
+  .panel { animation: enter 180ms ease-out; }
+  @keyframes enter { from { opacity: 0; transform: translateY(5px); } }
+}

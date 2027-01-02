@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import ts from 'typescript';
 
 const requireNative=createRequire(import.meta.url), state={}; const cache=new Map();
@@ -29,7 +29,7 @@ const db={supabaseUrl:'http://127.0.0.1:54321',rpc(name,input){
 }};
 function load(file){file=path.resolve(file);if(cache.has(file))return cache.get(file);const compiledModule={exports:{}};cache.set(file,compiledModule.exports);
  const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- vm.runInNewContext(code,{module:compiledModule,exports:compiledModule.exports,Buffer,URL,Date,Number,Object,Math,Set,Map,String,RegExp,Error,Promise,JSON,AbortSignal,process:{env:{}},console:{error(){},warn(){}},fetch(){throw Error('REAL_NETWORK_FORBIDDEN');},require(name){
+ vm.runInNewContext(code,{module:compiledModule,exports:compiledModule.exports,Buffer,URL,structuredClone,Date,Number,Object,Math,Set,Map,String,RegExp,Error,Promise,JSON,AbortSignal,process:{env:{}},console:{error(){},warn(){}},fetch(){throw Error('REAL_NETWORK_FORBIDDEN');},require(name){
   if(name==='server-only')return{};
   if(name==='next/server')return{NextResponse:{json:(body,init)=>Response.json(body,init)}};
   if(name==='@/lib/auth')return{getJwtSecretString:()=> 'fixture-signing-secret',getTokenFromHeaders:h=>h.get('Authorization')?.slice(7),verifyToken:async token=>token==='normal-fixture-session'?{userId:'fixture-admin',role:'admin'}:null};
@@ -41,7 +41,7 @@ function load(file){file=path.resolve(file);if(cache.has(file))return cache.get(
   if(name==='@/lib/video-persistence')return{persistStableVideoFromUrl:async(value,taskId,userId,options)=>{state.persistenceCalls.push({value,taskId,userId,options});if(state.persistenceError)throw Error('PRIVATE_PERSISTENCE_ERROR');return `object://tencent_cos/${encodeURIComponent(`videos/scoped/model-acceptance/${taskId}.mp4`)}`;}};
   if(name==='@/lib/video-provider-result-url')return{trustedVideoProviderResultHostname:value=>{const hostname=new URL(value).hostname;if(hostname!=='provider.fixture.invalid')throw Error('VIDEO_PROVIDER_RESULT_HOST_FORBIDDEN');return hostname;}};
   if(name==='@/lib/server/platform-configuration-compatibility')return{assertPublishedModelPoolEntry:async()=>{},stageLegacyModelPoolUpsert:async input=>{Object.assign(state.model,clone(input.values));return{staged:true};},stageLegacyModelPoolCatalogState:async()=>({staged:true}),stageLegacyModelPoolOrder:async()=>({staged:true})};
-  if(name==='@/lib/server/platform-configuration-admin')return{PlatformConfigurationError:class PlatformConfigurationError extends Error{}};
+  if(name==='@/lib/server/platform-configuration-admin'||name==='./platform-configuration-admin')return{resumePlatformModelMutation:async()=>null,PlatformConfigurationError:class PlatformConfigurationError extends Error{}};
   if(name==='@/lib/autodl-h3-selfhost')return{AUTODL_H3_SELFHOST_PROVIDER:'fixture-selfhost',AUTODL_H3_SELFHOST_PROTOCOL:'fixture-selfhost',AUTODL_H3_SELFHOST_VIDEO_ENDPOINT:'/fixture-selfhost',assertAutodlH3SelfhostModelBinding(){}};
   if(name.startsWith('@/'))return load(path.join('src',name.slice(2)+'.ts'));
   if(name.startsWith('.'))return load(path.resolve(path.dirname(file),name.endsWith('.ts')?name:name+'.ts'));
@@ -56,7 +56,7 @@ state.task={id:taskId,user_id:'fixture-admin',model_id:state.model.id,client_req
 state.asset={id:'fixture-asset-0001',user_id:'fixture-admin',storage_key:storageKey,storage_provider:'tencent_cos',file_size:1024,content_type:'video/mp4',meta:{taskId},source:'video-generation'};
 if(!state.health)state.health={channel_id:state.model.id,is_healthy:true,last_success_at:state.task.completed_at,updated_at:'2026-09-02T16:01:01Z',health_protocol_version:'video-channel-health.v2',verification_state:'unverified',verified_at:null,verification_evidence:{}};
 return{modelId:state.model.id,taskId,...proof,confirmation:'PUBLISH_VALIDATED_VIDEO_MODEL'};}
-const request=(body,token='normal-fixture-session')=>new Request('http://127.0.0.1:5000/api/admin/video-models/validation/publish',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify(body)});
+const request=(body,token='normal-fixture-session')=>new Request('http://127.0.0.1:5000/api/admin/video-models/validation/publish',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':randomUUID(),Authorization:`Bearer ${token}`},body:JSON.stringify(body)});
 const post=body=>publishRoute.POST(request(body));
 let passed=0;async function test(name,callback){Object.assign(state,{model:clone(baseModel),health:null,task:null,asset:null,role:'admin',keyReady:true,resolvedKey:'fixture-resolved-secret',operations:[],walletReads:[],writes:[],heads:0,head:{size:1024,contentType:'video/mp4'},headThrow:false,failTable:null,throwAfterWrite:false,beforeWrite:null,beforeWriteTable:null,persistenceCalls:[],persistenceError:false});state.model=gate.forceNewVideoModelPending(state.model);await callback();passed++;console.log(`PASS ${name}`);}
 async function reject(body,code){const response=await post(body);assert.notEqual(response.status,200);const data=await response.json();if(code)assert.equal(data.code,code);assert.equal(state.writes.length,0);return data;}

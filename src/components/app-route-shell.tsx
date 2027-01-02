@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCreditBalance } from "@/lib/wallet-display";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
@@ -427,8 +428,8 @@ function AccountSummary({ insideYoucai }: { insideYoucai: boolean }) {
   const credits = Number(state.credits?.remaining ?? user?.credits ?? 0);
   const reservedCredits = Math.max(0, Number((user as (typeof user & { reservedCredits?: number }) | null)?.reservedCredits ?? 0));
   const cashBalance = Number(state.cashBalance ?? userCashBalance ?? 0);
-  const creditsLabel = credits.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
-  const reservedLabel = reservedCredits.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+  const creditsLabel = formatCreditBalance(credits);
+  const reservedLabel = formatCreditBalance(reservedCredits);
   const cashBalanceLabel = cashBalance.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   if (!user && insideYoucai) {
@@ -464,7 +465,7 @@ function AccountSummary({ insideYoucai }: { insideYoucai: boolean }) {
       <span className={styles.accountCopy}>
         <strong>{displayName}</strong>
         <span className={styles.balancePills} aria-hidden="true">
-          <small className={styles.creditBalance} title={reservedCredits > 0 ? `总积分 ${(credits + reservedCredits).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}，冻结 ${reservedLabel}` : undefined}>{creditsLabel} 可用{reservedCredits > 0 ? ` · 冻结${reservedLabel}` : ""}</small>
+          <small className={styles.creditBalance} title={reservedCredits > 0 ? `总积分 ${formatCreditBalance(credits + reservedCredits)}，冻结 ${reservedLabel}` : undefined}>{creditsLabel} 可用{reservedCredits > 0 ? ` · 冻结${reservedLabel}` : ""}</small>
           <small className={styles.cashBalance}>¥{cashBalanceLabel} 现金</small>
         </span>
       </span>

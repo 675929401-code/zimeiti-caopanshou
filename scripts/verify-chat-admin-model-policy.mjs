@@ -149,7 +149,9 @@ async function verifyFreeChatForRole(user, token) {
   await dock.or(newConversation).first().waitFor({state:'visible',timeout:25000});
   if(!(await newConversation.isVisible()))await dock.click();
   await newConversation.waitFor({ state: "visible", timeout: 30_000 });
-  await newConversation.click({ force: true });
+  // The history panel slides into view. Wait for the button to stop moving
+  // and receive pointer events before checking the resulting conversation.
+  await newConversation.click({ timeout: 15_000 });
 
   await page.locator(".chat-stage").waitFor({ state: "visible", timeout: 30_000 });
   await page.getByText(/已就绪，直接开始自由对话/u).waitFor({ state: "visible", timeout: 15_000 });

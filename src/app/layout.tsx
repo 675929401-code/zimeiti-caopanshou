@@ -22,6 +22,7 @@ import "./theme-midnight.css";
 import "./workspace-palette.css";
 import "./creator-interactions.css";
 import { ThemeInit } from "@/components/theme-init";
+import { pageReleaseHash } from "@/lib/server/runtime-build";
 import { RouteProviderBoundary } from "@/components/route-provider-boundary";
 import { EnteredAppCookieBoundary } from "@/components/entered-app-cookie-boundary";
 import {
@@ -153,6 +154,7 @@ export default async function RootLayout({
   return (
     <html
       lang="zh-CN"
+      data-page-release={pageReleaseHash()}
       data-theme-selection={rootTheme}
       data-theme={rootRenderedTheme}
       data-mode-preference={rootModePreference}
@@ -564,6 +566,8 @@ export default async function RootLayout({
         {/* 沙箱 page-editor 覆盖层清理：延迟检测并移除编辑器创建的全屏遮罩/覆盖层 */}
         <script dangerouslySetInnerHTML={{ __html: `
           (function() {
+            // Only the embedded design editor can inject this overlay. Leave browser UI alone.
+            if (window === window.top) return;
             function cleanupEditorOverlay() {
               try {
                 // 检测并移除 page-editor 创建的全屏覆盖层

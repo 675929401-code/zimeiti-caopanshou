@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { localDevelopmentSet } from "./lib/release-development-files.mjs";
+import { localDevelopmentSet, reviewedPromotion } from "./lib/release-development-files.mjs";
 import { assertLocalReleaseAccepted } from "./local-revision.mjs";
 
 const rawArguments = process.argv.slice(2);
@@ -1392,7 +1392,26 @@ function assertRepositoryReconciliation(destinationRoot, manifest, sourcePaths =
     });
     const trackedFiles = new Set((trackedOutput.status === 0 ? trackedOutput.stdout || "" : "").split("\0").map(normalize).filter(Boolean));
     const retained = extra.filter((relativePath) => isRetainedSourceTrackedFile(destinationRoot, relativePath, trackedFiles, sourcePaths));
-    const unresolvedExtra = extra.filter((relativePath) => !retained.includes(relativePath));
+    // A clean Git worktree may already track reviewed tools outside the old
+    // snapshot. Pin the old policy and each file before admitting a promotion.
+    const policyPath = "deploy/policies/local-development-files.v1.json";
+    const priorPolicy = manifestByPath.get(policyPath);
+    const promotions = new Set();
+    if (priorPolicy && extra.some(name => sourcePaths.has(name))) {
+      const location = assertSafeManagedTarget(destinationRoot, policyPath);
+      const bytes = canonicalSourceBuffer(location, policyPath);
+      if (sha256Buffer(bytes) !== priorPolicy.sha256) stop("development baseline changed", 2);
+      const config = JSON.parse(bytes.toString("utf8"));
+      const optional = localDevelopmentSet(policyPath, config).optional;
+      for (const name of extra) {
+        if (!optional.has(name) || !sourcePaths.has(name) || !trackedFiles.has(name)) continue;
+        const file = assertSafeManagedTarget(destinationRoot, name);
+        if (!fs.lstatSync(file).isFile()) continue;
+        const hash = sha256Buffer(canonicalSourceBuffer(file, name));
+        if (reviewedPromotion(name, trackedFiles, sourcePaths, optional, config, hash)) promotions.add(name);
+      }
+    }
+    const unresolvedExtra = extra.filter((relativePath) => !retained.includes(relativePath) && !promotions.has(relativePath));
     if (unresolvedExtra.length > 0 || unresolvedMissing.length > 0) {
       stop(`managed repository reconciliation failed; extra=${JSON.stringify(unresolvedExtra)} missing=${JSON.stringify(unresolvedMissing)}`, 2);
     }
@@ -1439,7 +1458,8 @@ function syncSnapshot() {
   assertFactSourceReleaseInputs();
   const nextManifest = sourceManifest(source);
   const previousManifest = readJson(previousManifestPath);
-  if (options.get("--apply") === "1") assertRepositoryReconciliation(outputRoot, previousManifest, new Set(source.files.map((file) => file.path)));
+  // Run the same file checks during planning, before any source is copied.
+  assertRepositoryReconciliation(outputRoot, previousManifest, new Set(source.files.map((file) => file.path)));
   const previousByPath = new Map((previousManifest.files || []).map((file) => [file.path, file]));
   const nextByPath = new Map(nextManifest.files.map((file) => [file.path, file]));
 

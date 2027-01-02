@@ -25,13 +25,13 @@ export class ChatErrorBoundary extends React.Component<ChatErrorBoundaryProps, C
     this.state = { hasError: false, errorMessage: "" };
   }
 
-  static getDerivedStateFromError(error: Error): ChatErrorBoundaryState {
-    return { hasError: true, errorMessage: error.message || "未知错误" };
+  static getDerivedStateFromError(): ChatErrorBoundaryState {
+    return { hasError: true, errorMessage: "请稍后查看会话记录" };
   }
 
   componentDidCatch() {
     console.error("[ChatErrorBoundary] 消息渲染异常");
-    reportClientRenderError();
+    void reportClientRenderError().then(id => { if (id && this.state.hasError) this.setState({ errorMessage: "故障号 " + id }); });
   }
 
   render() {

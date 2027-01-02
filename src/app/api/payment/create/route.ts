@@ -141,7 +141,13 @@ async function createProviderOrder(params: {
 }
 
 // POST /api/payment/create - 创建支付订单（支持迅虎+易支付多通道）
+import { observedOperation, observePayment } from "@/lib/server/observed-operation";
+
 export async function POST(request: NextRequest) {
+  return observedOperation(request, "payment.create", handlePOST);
+}
+
+async function handlePOST(request: NextRequest) {
   try {
     const token = getTokenFromHeaders(request.headers);
     if (!token) {
@@ -271,6 +277,7 @@ export async function POST(request: NextRequest) {
 
     const localPreview = process.env.LOCAL_ACCEPTANCE_PREVIEW === "true";
     const tradeOrderId = paymentCreationTradeOrderId({ userId, idempotencyKey, type, localPreview });
+    observePayment(request, tradeOrderId, "upstream.wait");
     const notifyUrl = baseUrl + (localPreview ? "/__preview-payment/notify" : "/api/payment/notify");
     if (!await callbackReachesLocalOrders(notifyUrl)) {
       return NextResponse.json({

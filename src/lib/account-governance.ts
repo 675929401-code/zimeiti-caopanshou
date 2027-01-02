@@ -30,7 +30,7 @@ function normalized(value: unknown): string {
 
 function isReservedFixtureEmail(email: unknown): boolean {
   const value = normalized(email);
-  return /@(?:example\.invalid|example\.test|test\.invalid)$/iu.test(value);
+  return /@(?:example\.invalid|example\.test|test\.invalid|fixture\.invalid)$/iu.test(value);
 }
 
 function hasFixtureName(value: unknown): boolean {
@@ -48,6 +48,7 @@ function isLegacyAcceptanceAccount(account: AccountLike): boolean {
   const closureId = /^mc_([0-9a-f]{20,32})$/u.exec(username)?.[1];
   const closureName = closureId ? `清风旅人${closureId.slice(0, 8)}` : null;
   return (closureName !== null && (name === closureName || name === `${closureName}·已核对`))
+    || (/^chatqa_[0-9a-f]{8}$/u.test(username) && ["聊天核验", "模型聊天验收"].includes(name))
     || (/^local_credit_[a-f0-9]{8,12}$/u.test(username) && name === "本地对话计费验收")
     || (/^zz_sess_[a-z0-9]{8}$/u.test(username) && name === "会话测试")
     || (/^studioqa[0-9a-f]{8}$/u.test(username) && ["带货本机验收", "本机验收建号"].includes(name))

@@ -3,6 +3,7 @@
 // variables. Do not store production database credentials in Git/release code.
 
 import { ensureServerRuntimeEnvLoaded } from "@/lib/server-runtime-env";
+import { readFlightRuntimeIdentity } from "@/lib/server/flight-runtime";
 import { createDatabaseFetch } from "./database-transport";
 
 import { sharedConfigurationConnection, routeConfigurationTables } from './configuration-source';
@@ -48,9 +49,14 @@ export function getSupabaseClient() {
     const { createClient } = require("@supabase/supabase-js");
     const { url, key, isServiceRole } = getSupabaseConfig();
 
+    // The business database can stamp trigger-only faults using the emitting process identity.
+    const runtime = readFlightRuntimeIdentity();
+    const headers: Record<string, string> = {};
+    if (runtime.buildId) headers["x-runtime-build"] = runtime.buildId;
+    if (runtime.sourceVersion) headers["x-runtime-version"] = runtime.sourceVersion;
     const businessClient = createClient(url, key, {
       auth: isServiceRole ? { autoRefreshToken: false, persistSession: false } : undefined,
-      global: { fetch: createDatabaseFetch(url) },
+      global: { fetch: createDatabaseFetch(url), headers },
     });
     const shared = sharedConfigurationConnection();
     if (shared) {

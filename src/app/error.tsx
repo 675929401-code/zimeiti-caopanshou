@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { reportClientRenderError } from "@/lib/client-error-telemetry";
 
 /**
@@ -14,12 +14,13 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const [faultId, setFaultId] = useState<string | null>(null);
   const digest = error.digest;
 
   useEffect(() => {
     // 浏览器端只记录无敏感内容的错误标识；消息、堆栈、URL 和凭据均不上报。
     console.error("[AppErrorBoundary] 未捕获渲染异常");
-    reportClientRenderError(digest);
+    void reportClientRenderError(digest).then(setFaultId);
   }, [digest]);
 
   return (
@@ -33,6 +34,7 @@ export default function GlobalError({
       <p className="text-muted-foreground mb-6 max-w-md">
         页面发生了意外错误，请尝试刷新。如果问题持续，请联系管理员。
       </p>
+      {faultId && <p className="mb-4 select-all text-sm">故障号 {faultId}</p>}
       <div className="flex gap-3">
         <button
           onClick={reset}

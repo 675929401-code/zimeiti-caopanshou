@@ -104,7 +104,13 @@ async function appendRefundOutcomeAudit(params: {
   });
 }
 
+import { observedOperation, observePayment } from "@/lib/server/observed-operation";
+
 export async function POST(request: NextRequest) {
+  return observedOperation(request, "payment.refund", handlePOST);
+}
+
+async function handlePOST(request: NextRequest) {
   const authorization = await authorizeAdminCapability(request, "wallet.adjust", {
     requireStepUp: true,
     operation: "payment_refund_authorize",
@@ -151,6 +157,7 @@ export async function POST(request: NextRequest) {
 
   const requestFingerprint = paymentRefundFingerprint(validated);
   const auditRequestId = randomUUID();
+  observePayment(request, validated.tradeOrderId, "response.settlement");
   const attemptId = paymentRefundAttemptId(authorization.actor.userId, validated.idempotencyKey);
   const intentRecorded = await appendAdminGovernanceAudit({
     actorId: authorization.actor.userId,

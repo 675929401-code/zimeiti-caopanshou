@@ -1,5 +1,6 @@
 "use client";
 import { StoryboardLoading } from "@/components/storyboard-loading";
+import { readStoryboardCash, storyboardWalletReceipts } from "@/lib/storyboard-wallet-receipts";
 import { observeModelDirectory } from "@/lib/workspace-updates";
 import { ModelEmpty, ModelFavoriteFilter, ModelSearch, ModelStar, useModelFavorites } from "./model-favorites";
 import { StoryboardInspector, type StoryboardPicker } from "./storyboard-inspector";
@@ -1987,6 +1988,20 @@ function UserStoryboardWorkbench({
       && videoHandoffSource.owner === userId + "\0" + token) return videoHandoffSource.run;
     return { ...base, ...readStoryboardPreferences(userId) };
   });
+  const { dispatch: updateApp } = useApp();
+  const walletReceipts = useMemo(() => storyboardWalletReceipts(run.cards), [run.cards]);
+  const lastWalletReceipts = useRef(walletReceipts);
+  useEffect(() => {
+    if (lastWalletReceipts.current === walletReceipts) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      const balance = await readStoryboardCash(userId, token, controller.signal);
+      if (controller.signal.aborted || balance === undefined) return;
+      lastWalletReceipts.current = walletReceipts;
+      updateApp({ type: "SET_CASH_BALANCE", payload: balance });
+    }, 150);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [walletReceipts, userId, token, updateApp]);
   const [addedCardId, setAddedCardId] = useState<string | null>(null);
   useEffect(() => {
     if (!addedCardId || !compactEditor) return;

@@ -118,6 +118,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { SubPageHeader, NavButton } from "@/components/sub-page-header";
 import { ModelBadge } from "@/components/model-badge";
 import { useApp } from "@/contexts/app-context";
+import { refreshVideoCash, videoSettlementKey } from "@/lib/video-wallet-refresh";
 import { RechargeDialog } from "@/components/recharge-dialog";
 import { readBrowserWorkbenchIdentity, resolveWorkbenchIdentity, workbenchUserStorageKey, type WorkbenchIdentity } from "@/lib/workbench-user-storage";
 import {
@@ -746,7 +747,8 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
     }
   });
   const [historyRetryNotice, setHistoryRetryNotice] = useState("");
-  const [cashBalance, setCashBalance] = useState(0);
+  const cashBalance = state.cashBalance;
+  const cashRead = useRef<AbortController | null>(null);
   const [tokenChargeConsent, setTokenChargeConsent] = useState<{ modelId: string; priceVersion: string; amount: string } | null>(null);
   const [cashRechargeOpen, setCashRechargeOpen] = useState(false);
   const [aspectRatio, setAspectRatio] = useState<ReturnType<typeof getAiVideoPageAspectRatios>[number]>(AI_VIDEO_PAGE_ASPECT_RATIOS[0]);
@@ -782,16 +784,16 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
       localStorage.setItem(workbenchUserStorageKey(VIDEO_SELECTED_MODEL_PREFERENCE_KEY, identity.userId), selectedModelId);
     } catch {}
   }, [identity.userId, selectedModelId]);
-  const completedTaskBalanceKey = tasks.filter(task => task.status === 'completed').map(task => task.taskId).sort().join('|');
+  const settlementKey = videoSettlementKey(tasks);
   useEffect(() => {
-    if (!completedTaskBalanceKey || !auth?.token) return;
+    if (!auth?.token) return;
     const controller = new AbortController();
-    fetch('/api/cash/balance', { headers: { Authorization: 'Bearer ' + auth.token }, signal: controller.signal, cache: 'no-store' })
-      .then(response => response.ok ? response.json() : null)
-      .then(balance => { if (!controller.signal.aborted && typeof balance?.balance === 'number') setCashBalance(balance.balance); })
-      .catch(() => {});
+    cashRead.current = controller;
+    void refreshVideoCash(auth.token, controller.signal, balance => {
+      dispatch({ type: "SET_CASH_BALANCE", payload: balance });
+    });
     return () => controller.abort();
-  }, [completedTaskBalanceKey, auth?.token]);
+  }, [settlementKey, auth?.token, dispatch]);
   const tasksRef = useRef(tasks);
   const authTokenRef = useRef(auth?.token || null);
   useEffect(() => {
@@ -1418,21 +1420,6 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
     });
   }, [modelsReadAttempt, auth?.token]);
 
-  useEffect(() => {
-    if (!auth?.token) return;
-    const controller = new AbortController();
-    fetch("/api/cash/balance", {
-      headers: { Authorization: `Bearer ${auth.token}` },
-      signal: controller.signal,
-    })
-      .then((response) => response.ok ? response.json() : null)
-      .then((data) => {
-        if (!controller.signal.aborted && typeof data?.balance === "number") setCashBalance(data.balance);
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, [auth?.token]);
-
   /* ── Recover only server-owned active jobs after refresh ── */
   useEffect(() => {
     if (!auth?.token || modelsLoading) return;
@@ -1903,7 +1890,6 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                       t.taskId === data.taskId && isActiveVideoTaskStatus(t.status) ? { ...t, ...videoCompletedDeliveryPatch(data) } : t
                     ));
                     refreshHistoryFirstPage();
-                    if (data.cashBalance !== undefined) setCashBalance(data.cashBalance);
                     syncTaskToConversation(task, data.taskId, task.modelName || "", videoCompletedDeliveryPatch(data));
                     sseRefs.current.delete(task.taskId!);
                     break;
@@ -1970,7 +1956,6 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
             setTasks(prev => prev.map(t => t.taskId === id && isActiveVideoTaskStatus(t.status)
               ? { ...t, ...delivery, waitStopped: false, manualStatusRead: false } : t));
             refreshHistoryFirstPage();
-            if (result.status === "completed" && result.cashBalance !== undefined) setCashBalance(result.cashBalance);
             syncTaskToConversation(task, id, task.modelName || "", delivery);
             sseRefs.current.delete(id);
             return;
@@ -2342,9 +2327,6 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
           const unavailable = getVideoMediaUnavailable(data);
           if (unavailable) toast.info(unavailable.message);
           else toast.success(`${taskHeading(task)}视频已生成完成！终止前检测到任务成功，结果已保留`);
-          // 刷新余额和历史
-          fetch("/api/cash/balance", { headers: { Authorization: `Bearer ${auth.token}` } })
-            .then((r) => r.json()).then((bal) => setCashBalance(bal.balance ?? 0)).catch(() => {});
           refreshHistoryFirstPage();
           return; // 不终止！
         }
@@ -3023,17 +3005,6 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
           else toast.success(`${taskHeading(task)}生成完成！`);
           // 同步到历史对话记录（刷新不丢失）
           syncTaskToConversation(task, taskId, selectedModel?.modelName || selectedModelId, delivery);
-          // 刷新余额
-          if (auth?.token) {
-            fetch("/api/cash/balance", {
-              headers: { Authorization: `Bearer ${auth.token}` },
-            })
-              .then((r) => r.json())
-              .then((bal) => {
-                setCashBalance(bal.balance ?? 0);
-              })
-              .catch(() => {});
-          }
           // 刷新历史
           refreshHistoryFirstPage();
         } else if (data.status === "cancelled") {
@@ -4608,7 +4579,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
           dispatch({ type: "SET_CREDITS", payload: { total: newCredits, used: 0, remaining: newCredits, costPerMessage: 0 } });
         }}
         onCashUpdated={(newCash) => {
-          setCashBalance(newCash);
+          cashRead.current?.abort();
           dispatch({ type: "SET_CASH_BALANCE", payload: newCash });
         }}
       />

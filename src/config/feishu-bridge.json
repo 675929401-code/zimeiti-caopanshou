@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "tenantKey": "1ab2e632ec001c89",
+  "publicKey": "MCowBQYDK2VwAyEABUOBAAAijJVZ1HQKaLhyRaN1Qf4uj1G93eQSJoH8b1k=",
+  "superAdminUnionIds": ["on_ceed3f0e5f597146827391f8c560bda6","on_e5c5f2802cc3a395c57482196c1f6084"],
+  "note": "Only the verification public key is public. The signing private key stays in the controlled broker. No business permission is granted by this file."
+}

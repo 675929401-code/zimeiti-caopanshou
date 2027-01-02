@@ -497,6 +497,36 @@ try {
     assert.ok(mappedPlatformWide.browserAcceptance.requiredRoutes.includes(route), `platform-wide route mapping omitted ${route}`);
   }
 
+  for (const [index, file] of [
+    "src/app/error.tsx", "src/app/global-error.tsx",
+    "src/app/integrations/feishu/release-handoff.json", "src/config/feishu-bridge.json",
+  ].entries()) {
+    const mapped = runScenario(`release-entry-${index}`, [{ status: "M", path: file, content: "fixture" }]);
+    assert.deepEqual(mapped.browserAcceptance.unresolvedPaths, []);
+    assert.equal(mapped.browserAcceptance.explicitRoutesRequired, false);
+    for (const route of index < 2 ? ["/", "/admin", "/commerce", "/video", "/storyboard-workbench"]
+                                  : ["/integrations/feishu", "/admin"]) {
+      assert.ok(mapped.browserAcceptance.requiredRoutes.includes(route), `${file} missing ${route}`);
+    }
+  }
+  for (const [index, component] of ["records.tsx", "wallet.tsx", "workspace.module.css", "page.tsx"].entries()) {
+    const file = `src/app/integrations/feishu/operations/${component}`;
+    const mapped = runScenario(`feishu-operations-${index}`, [{ status: "M", path: file, content: "fixture" }]);
+    assert.deepEqual(mapped.browserAcceptance.unresolvedPaths, []);
+    assert.equal(mapped.browserAcceptance.preciseRoute, "/integrations/feishu/operations");
+    for (const route of ["/integrations/feishu/operations", "/integrations/feishu", "/admin"]) {
+      assert.ok(mapped.browserAcceptance.requiredRoutes.includes(route), `${file} missing ${route}`);
+    }
+  }
+  const unknownOperation = "src/app/integrations/feishu/operations/new-report.tsx";
+  assert.deepEqual(runScenario("unknown-feishu-operation", [
+    { status: "A", path: unknownOperation, content: "fixture" },
+  ]).browserAcceptance.unresolvedPaths, [unknownOperation]);
+  const unrelated = runScenario("unmapped-bridge-setting", [
+    { status: "A", path: "src/config/new-unreviewed-bridge.json", content: "{}" },
+  ]);
+  assert.deepEqual(unrelated.browserAcceptance.unresolvedPaths, ["src/config/new-unreviewed-bridge.json"]);
+
   const projectProfileChange = { status: "A", path: ".engineering/project-profile.v1.json", content: "{}" };
   const projectProfile = runScenario("project-profile-control-plane", [projectProfileChange]);
   assert.equal(projectProfile.classification, "FULL");

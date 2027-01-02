@@ -7,7 +7,7 @@ import { DEFAULT_THEME, VALID_THEMES } from "@/lib/themes";
 import { LpStarfield } from "@/components/landing/lp-starfield";
 import { LpDemo, type LpDemoKind } from "@/components/landing/lp-demos";
 import { LpReveal } from "@/components/landing/lp-reveal";
-import { RIDER_TOOL_URL } from "@/lib/landing-example";
+import type { LandingStoryId } from "@/lib/landing-example";
 import { SoftWhiteLanding } from "@/components/landing/soft-white-landing";
 import { normalizeAuthRedirect } from "@/features/public-auth/safe-auth-redirect";
 import { FeatureErrorBoundary } from "@/components/feature-error-boundary";
@@ -141,18 +141,21 @@ export function LandingPage({ onEnterApp, onPrepareApp }: LandingPageProps) {
     setShowLogin(true);
   }, [checkAuth, dispatch, onEnterApp, onPrepareApp]);
 
-  const startExample = useCallback(() => {
+  const startTool = useCallback((toolUrl: string) => {
     if (state.auth.isAuthenticated) {
-      window.location.assign(RIDER_TOOL_URL);
+      window.location.assign(toolUrl);
       return;
     }
     const url = new URL(window.location.href);
     url.searchParams.set("login", "1");
-    url.searchParams.set("redirect", RIDER_TOOL_URL);
+    url.searchParams.set("redirect", toolUrl);
     window.history.replaceState(window.history.state, "", url);
     prepareLoginForm();
     setShowLogin(true);
   }, [state.auth.isAuthenticated]);
+
+  const startExample = (id: LandingStoryId) => startTool("/tools?tab=format&example=" + id);
+  const startCommerce = () => startTool("/commerce/toolbox/video-generation?mode=direct");
 
   const closeLogin = useCallback(() => {
     setShowLogin(false);
@@ -183,7 +186,7 @@ export function LandingPage({ onEnterApp, onPrepareApp }: LandingPageProps) {
   // 四套标准主题共享同一套业务首页结构，仅由主题 token 改变视觉。
   // 首次服务端渲染时 themeId 为空，也直接输出统一首页，避免水合后换页闪烁。
   if (standardTheme) {
-    return <SoftWhiteLanding onStartExample={startExample} showLogin={showLogin} onLoginClick={handleLoginClick} onLoginIntent={prepareLoginForm} onCloseLogin={closeLogin} />;
+    return <SoftWhiteLanding onStartCommerce={startCommerce} onStartExample={startExample} showLogin={showLogin} onLoginClick={handleLoginClick} onLoginIntent={prepareLoginForm} onCloseLogin={closeLogin} />;
   }
 
   // CSS 变量 — 深色：紫青极光 / 浅色：淡蓝渐变（更高级）

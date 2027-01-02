@@ -1,7 +1,7 @@
 import {buildApiRootEndpoint, buildOpenAIEndpoint} from '@/lib/api-endpoints';
 import type {ImageResolution} from '@/lib/image-model-capabilities';
 import type {ImageProviderContract} from '@/lib/image-provider-contract';
-import {buildSecureSkillImagePayload, validateSecureSkillGpt25SyncInput} from '@/lib/secure-skill-image-adapter';
+import {buildSecureSkillImagePayload, validateSecureSkillGpt25SyncInput, GAORUI_MUSE_IMAGE_CONTRACT} from '@/lib/secure-skill-image-adapter';
 import {buildSecureSkillAsyncImagePayload, buildToApisStandardImagePayload, TOAPIS_STANDARD_IMAGE_CONTRACT} from '@/lib/secure-skill-async-image-adapter';
 
 type ImageGatewayConfig = Record<string, unknown>;
@@ -26,7 +26,8 @@ export function commerceImageGenerationRequest(input: {
     throw new Error('IMAGE_REFERENCE_TRANSPORT_INVALID');
   }
   const submitPath = typeof config.submit_path === 'string' ? config.submit_path : '/v1/images/generations';
-  const url = isAsync ? buildApiRootEndpoint(endpoint, submitPath) : buildOpenAIEndpoint(endpoint, 'images/generations');
+  const editingMuse = config.provider_contract === GAORUI_MUSE_IMAGE_CONTRACT && input.referenceImageUrls.length > 0;
+  const url = isAsync ? buildApiRootEndpoint(endpoint, submitPath) : buildOpenAIEndpoint(endpoint, editingMuse ? 'images/edits' : 'images/generations');
   if (toApis) return {url, body:buildToApisStandardImagePayload(input)};
   if (isAsync) return {url, body:buildSecureSkillAsyncImagePayload(input)};
   const syncInput = {...input, providerContract:String(config.provider_contract || ''),

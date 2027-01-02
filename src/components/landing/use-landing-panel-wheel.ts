@@ -27,7 +27,7 @@ export function useLandingPanelWheel(homeRef: RefObject<HTMLDivElement | null>, 
     const settled = () => { blockedUntil = -Infinity; };
 
     function onWheel(event: WheelEvent) {
-      if (!home || event.defaultPrevented || !event.cancelable || event.ctrlKey || event.metaKey || event.shiftKey ||
+      if (!home || home.querySelector("dialog[open]") || event.defaultPrevented || !event.cancelable || event.ctrlKey || event.metaKey || event.shiftKey ||
           Math.abs(event.deltaY) <= Math.abs(event.deltaX) ||
           getComputedStyle(home).scrollSnapType !== "y mandatory") return;
 

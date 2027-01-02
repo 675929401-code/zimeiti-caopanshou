@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCreditBalance } from "@/lib/wallet-display";
 import { AppScopedLink as Link } from "@/components/app-scoped-link";
 import { RechargeDialog } from "@/components/recharge-dialog";
 import { useApp } from "@/contexts/app-context";
@@ -206,7 +207,7 @@ export function YoucaiRechargePage() {
               <section className={styles.balanceGrid} aria-label="账户概况">
                 <article>
                   <span className={styles.metricIcon} data-tone="amber"><Coins size={22} /></span>
-                  <div><small>可用积分</small><strong>{credits.toLocaleString("zh-CN")}</strong></div>
+                  <div><small>可用积分</small><strong>{formatCreditBalance(credits)}</strong></div>
                 </article>
                 <article>
                   <span className={styles.metricIcon} data-tone="blue"><WalletCards size={22} /></span>
@@ -232,7 +233,7 @@ export function YoucaiRechargePage() {
                     <span className={styles.productTag}>创作积分</span>
                     <h3>积分账户充值</h3>
                     <p>用于文本、图片、音频和视频创作；每项能力按页面展示的计费规则结算。</p>
-                    <strong>{credits.toLocaleString("zh-CN")} <small>当前积分</small></strong>
+                    <strong>{formatCreditBalance(credits)} <small>当前积分</small></strong>
                     <button type="button" onClick={() => openRecharge("credits")}>进入积分充值 <ArrowRight size={16} /></button>
                   </div>
                 </article>

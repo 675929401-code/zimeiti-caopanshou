@@ -109,6 +109,7 @@ const SuperAdminGovernancePanel = dynamic(
   () => import("@/components/admin/super-admin-governance-panel").then((module) => module.SuperAdminGovernancePanel),
   { ssr: false, loading: AdminPanelLoading },
 );
+const IncidentReview = dynamic(() => import("@/components/admin/operating-review").then(module => module.OperatingReview), { ssr: false, loading: AdminPanelLoading });
 const OperatingDashboard = dynamic(() => import("@/components/admin/operating-dashboard").then(module => module.OperatingDashboard), { ssr: false, loading: AdminPanelLoading });
 const WorkspaceModelsAdminTab = dynamic(
   () => import("@/components/admin/WorkspaceModelsAdminTab").then((module) => module.WorkspaceModelsAdminTab),
@@ -534,7 +535,7 @@ function getUserAllowedNavigationKeys(user: UserInfo): string[] {
 }
 
 /** 有效 Tab 列表 — 与 Tab 类型保持同步，用于运行时校验 sessionStorage 脏数据 */
-const VALID_TABS: Tab[] = ["operating-dashboard", "super-admin", "workspace-models", "publishing", "agents", "trash", "users", "feedback", "invitations", "credits", "offline-payments", "general", "theme", "connection", "layout", "models", "announcements", "security", "guard-logs", "login-logs", "benefit-packages", "cami", "aiweb-import", "payment", "billing-audit", "white-label"];
+const VALID_TABS: Tab[] = ["operating-dashboard", "super-admin", "workspace-models", "publishing", "agents", "trash", "users", "feedback", "invitations", "credits", "offline-payments", "general", "theme", "connection", "layout", "models", "announcements", "security", "guard-logs", "login-logs", "incident-review", "benefit-packages", "cami", "aiweb-import", "payment", "billing-audit", "white-label"];
 
 /** 校验 sessionStorage 恢复的 activeTab 是否为合法值 */
 function isValidTab(v: unknown): v is Tab {
@@ -562,6 +563,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: "security", label: "安全中心" },
   { key: "guard-logs", label: "提示词防护" },
   { key: "login-logs", label: "登录日志" },
+  { key: "incident-review", label: "故障排查" },
   { key: "benefit-packages", label: "权益与礼包" },
   { key: "cami", label: "卡密管理" },
   { key: "payment", label: "支付配置" },
@@ -600,7 +602,7 @@ const ADMIN_PRIMARY_NAVIGATION: Array<{ root: Tab; title: string; tabs: Tab[] }>
   { root: "publishing", title: "发布管理", tabs: ["publishing"] },
   { root: "general", title: "品牌与界面", tabs: ["general", "theme", "layout"] },
   { root: "white-label", title: "域名与贴牌", tabs: ["white-label"] },
-  { root: "security", title: "安全审计", tabs: ["security", "guard-logs", "login-logs"] },
+  { root: "security", title: "安全审计", tabs: ["security", "guard-logs", "login-logs", "incident-review"] },
   { root: "super-admin", title: "权限管理", tabs: ["super-admin"] },
 ];
 
@@ -4721,7 +4723,7 @@ const handleDeleteCategory = async () => {
           </section>
         ) : (
           <AdminPanel tab={activeTab} title={currentPageName || currentModule?.title || "管理后台"} project={activeTab === "workspace-models" ? workspaceProject : undefined}>
-        {activeTab === "operating-dashboard" && token && <OperatingDashboard key={currentUserId} token={token} openModelPool={hasModelSettingsPermission && visibleAdminTabSet.has("models") ? () => openAdminTab("models") : undefined} deliveryAllowed={grantedPermissionKeys.has("logs.view")} financeAllowed={hasBillingViewPermission} unlocked={sensitiveUnlocked} onUnlock={() => setUnlockDialogRequested(true)} />}
+        {activeTab === "operating-dashboard" && token && <OperatingDashboard key={currentUserId} token={token} openModelPool={hasModelSettingsPermission && visibleAdminTabSet.has("models") ? () => openAdminTab("models") : undefined} cardsAllowed={grantedPermissionKeys.has("cards.manage")} modelsAllowed={grantedPermissionKeys.has("models.view")} deliveryAllowed={grantedPermissionKeys.has("logs.view")} financeAllowed={hasBillingViewPermission} unlocked={sensitiveUnlocked} onUnlock={() => setUnlockDialogRequested(true)} />}
         {activeTab === "super-admin" && token && adminAccess && (
           <SuperAdminGovernancePanel
             token={token}
@@ -7224,6 +7226,7 @@ const handleDeleteCategory = async () => {
         )}
 
         {/* ── 防护日志 Tab ── */}
+        {activeTab === "incident-review" && token && <IncidentReview key={currentUserId} standalone token={token} financeAllowed={hasBillingViewPermission && grantedPermissionKeys.has("members.view")} unlocked={sensitiveUnlocked} onUnlock={() => setUnlockDialogRequested(true)} />}
         {activeTab === "guard-logs" && (
           <GuardLogsAdminTab token={token || ""} canManage={hasSecuritySettingsPermission} canViewMember={visibleAdminTabSet.has("users")} unlocked={sensitiveUnlocked} onRequestUnlock={() => setUnlockDialogRequested(true)} />
         )}
@@ -7421,7 +7424,7 @@ const handleDeleteCategory = async () => {
 
         {/* 卡密管理 */}
         {activeTab === "cami" && (
-          <CamiTab token={token} users={users} focusUserId={memberContextId} focusUserLabel={memberContextLabel}
+          <CamiTab key={currentUserId} token={token} users={users} focusUserId={memberContextId} focusUserLabel={memberContextLabel}
             onClearFocus={clearMemberContext}
             onOpenMember={memberContextUser && canViewMembers ? () => {
               openMemberModule("users", memberContextUser.id);

@@ -3,6 +3,20 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { trustedVideoProviderResultHostname } from "../src/lib/video-provider-result-url";
 
+const museModel = { protocolType: "gaorui_video", apiEndpoint: "https://gaorui.cc/v1",
+  apiProtocolConfig: { adapter_contract: "gaorui_muse_video_2.v1" } };
+const museClip = "https://media-r2-us.quillbox.win/video/output.mp4";
+assert.equal(trustedVideoProviderResultHostname(museClip, museModel), "media-r2-us.quillbox.win");
+for (const url of [museClip.replace(".win/", ".win.example/"), museClip.replace("https:", "http:"),
+  museClip.replace(".mp4", ".html"), museClip.replace(".win/", ".win:8443/"), museClip + "#data"]) {
+  assert.throws(() => trustedVideoProviderResultHostname(url, museModel), /VIDEO_PROVIDER_RESULT_/u);
+}
+for (const change of [{ apiProtocolConfig: {} }, { apiEndpoint: "https://gaorui.cc.example/v1" },
+  { protocolType: "secure_skill_grok_video" }]) {
+  assert.throws(() => trustedVideoProviderResultHostname(museClip, { ...museModel, ...change }),
+    /VIDEO_PROVIDER_RESULT_HOST_FORBIDDEN/u);
+}
+
 const currentOmniResult = "https://media-r2-pg-us.quillbox.win/media-pg/7a1d071532004bde7d8437cbab200748.mp4";
 
 assert.equal(
@@ -187,7 +201,7 @@ assert.equal(trustedVideoProviderResultHostname(retalkSigned, { ...retalk, proto
 assert.throws(() => trustedVideoProviderResultHostname(retalkSigned.replace("https:", "http:"), retalk));
 console.log(JSON.stringify({
   passed: true,
-  checks: 45,
+  checks: 54,
   currentOmniResultHost: "media-r2-pg-us.quillbox.win",
   gaoruiProtocolContentFallback: true,
   otherProtocolsRemainDomainBound: true,

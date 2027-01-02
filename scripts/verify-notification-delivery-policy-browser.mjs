@@ -422,6 +422,45 @@ try {
   assert.equal(report.readAttempts.length, accountReadCount);
   assert.equal(inbox.find(item => item.id === offlineOlder.id)?.is_read, false);
   report.assertions.accountCornerDetailAndReceipt = true;
+
+  const firstDeposit = {
+    ...notice("deposit-1", "钱包充值已到账", "2026-10-09T02:04:00.000Z"),
+    type: "wallet_recharge", content: "现金 +¥427.05", metadata: {source: "cami_recharge"},
+  };
+  inbox = [firstDeposit];
+  await page.evaluate(() => window.dispatchEvent(new Event("refresh-account-notifications")));
+  await assertTitle(accountToast, firstDeposit.title, "DEPOSIT_MISSING");
+  await accountToast.screenshot({path: path.join(evidenceDir, "deposit-toast.png")});
+  await accountToast.getByRole("button", { name: "已阅读并关闭" }).click();
+  await accountToast.waitFor({ state: "hidden" });
+  assert.equal(inbox[0].is_read, true);
+  assert.equal(report.readAttempts.at(-1).id, firstDeposit.id);
+  // Reload with a new delivery session. Only the fixture inbox retains read status.
+  await Promise.all([
+    page.waitForResponse(r => new URL(r.url()).pathname === "/api/notifications/user" && r.request().method() === "GET"),
+    page.reload({waitUntil: "domcontentloaded"}),
+  ]);
+  await page.waitForSelector(".marketplace-shell", { state: "visible" });
+  await page.waitForTimeout(300);
+  assert.equal(await accountToast.isVisible(), false, "READ_DEPOSIT_REPEATED_ON_LOGIN");
+  assert.equal(await accountReader.isVisible(), false);
+  report.assertions.readDepositDoesNotRepeat = true;
+
+  const secondDeposit = { ...firstDeposit, id: "deposit-2", created_at: "2026-10-09T03:04:00.000Z", metadata: {source: "online_recharge"} };
+  inbox = [secondDeposit, ...inbox];
+  await page.evaluate(() => window.dispatchEvent(new Event("refresh-account-notifications")));
+  await assertTitle(accountToast, secondDeposit.title, "NEW_DEPOSIT_MUST_STILL_NOTIFY");
+  await accountToast.getByRole("button", { name: "查看详情" }).click();
+  await assertTitle(accountReader, secondDeposit.title, "DEPOSIT_READER_LOST_ID");
+  accountReadOutcomes.push("invalid-200", "success");
+  await accountReader.getByRole("button", { name: "已阅读", exact: true }).click();
+  await accountReader.getByRole("alert").getByText(/未保存/u).waitFor({state:"visible"});
+  assert.equal(inbox[0].is_read, false);
+  await accountReader.getByRole("button", { name: "重试保存已读" }).click();
+  await accountReader.waitFor({ state: "hidden" });
+  assert.equal(unreadCount(), 0);
+  assert.deepEqual(report.readAttempts.slice(accountReadCount).map(x => x.id), ["deposit-1", "deposit-2", "deposit-2"]);
+  report.assertions.nextDepositAndReadRetry = true;
   await page.close();
 
   inbox = [];

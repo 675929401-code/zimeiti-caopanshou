@@ -40,7 +40,7 @@ import {
   getImageModelCapabilities,
   type ImageResolution,
 } from "@/lib/image-model-capabilities";
-import { buildSecureSkillImagePayload, validateSecureSkillGpt25SyncInput } from "@/lib/secure-skill-image-adapter";
+import { buildSecureSkillImagePayload, validateSecureSkillGpt25SyncInput, GAORUI_MUSE_IMAGE_CONTRACT } from "@/lib/secure-skill-image-adapter";
 import { isLconaiBananaSync, lconaiBananaSyncSize } from "@/lib/lconai-banana-image-contract";
 import {
   buildSecureSkillAsyncImagePayload,
@@ -821,7 +821,8 @@ async function generateLocalImageCandidate(options: {
       referenceImageUrls: references,
     }));
   } else if (references.length > 0 && providerContract.referenceTransport === "generations_url_array") {
-    apiUrl = buildOpenAIEndpoint(model.api_endpoint, "images/generations");
+    const editingMuse = model.api_protocol_config?.provider_contract === GAORUI_MUSE_IMAGE_CONTRACT;
+    apiUrl = buildOpenAIEndpoint(model.api_endpoint, editingMuse ? "images/edits" : "images/generations");
     requestBody = JSON.stringify(buildSecureSkillImagePayload({
       modelName: model.model_name,
       provider: model.provider,
@@ -903,7 +904,8 @@ async function generateLocalImageCandidate(options: {
   }
 
   const receiptProtocol: ImageProviderProtocol = references.length > 0
-    && (providerContract.referenceTransport === "edits_multipart_single"
+    && (model.api_protocol_config?.provider_contract === GAORUI_MUSE_IMAGE_CONTRACT
+      || providerContract.referenceTransport === "edits_multipart_single"
       || providerContract.referenceTransport === "edits_multipart_array")
     ? "images_edits"
     : providerContract.requestProtocol;

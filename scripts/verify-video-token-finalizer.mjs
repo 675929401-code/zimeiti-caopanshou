@@ -75,6 +75,7 @@ function modules() {
       fetch() { throw Error('REAL_NETWORK_FORBIDDEN'); },
       require(name) {
         if (name === 'server-only') return {};
+        if (name === '@/lib/video-charge-evidence') return load('src/lib/video-charge-evidence.ts');
         if (name === 'next/server') return { NextResponse: { json: (body, init) => Response.json(body, init) } };
         if (name.startsWith('node:')) return nativeRequire(name);
         if (name === '@/lib/video-token-billing') return load('src/lib/video-token-billing.ts');

@@ -107,7 +107,7 @@ assertSharedAgentBatchCasCandidateCaptured(contract);
 const table = (name: string) => contract.tables.find((entry) => entry.name === name);
 const rpc = (name: string) => contract.rpcs.find((entry) => entry.name === name);
 
-assert.equal(contract.contractVersion, "20261104010000");
+assert.equal(contract.contractVersion, "20270101093000");
 assert.deepEqual(PRODUCTION_DATABASE_CONTRACT, contract, "embedded database contract is stale");
 assert.equal(contract.requiredProbeRole, "service_role");
 const liveCatalogChecks = (() => {
@@ -124,6 +124,14 @@ assert.equal(liveCatalogChecks.migrationLedger.hashAlgorithm, "sha256-source-byt
 for (const relation of liveCatalogChecks.relationSemantics) {
   assert.ok(!(relation.requiredOwnerRole && relation.requiredOwnerRelation), `ambiguous owner requirement for ${relation.relation}`);
 }
+const serviceRelation = (relation: string, columns: Record<string, string>) => ({
+  relation: "public." + relation,
+  rlsRequired: true,
+  forbiddenPrivilegePrincipals: ["PUBLIC", "anon", "authenticated"],
+  requiredColumns: Object.entries(columns).map(([name, type]) => ({ name, type })),
+  requiredConstraints: [],
+});
+const timestampTz = "timestamp with time zone";
 assert.deepEqual(liveCatalogChecks.relationSemantics, [
   {
     relation: "public.image_generation_requests",
@@ -225,6 +233,20 @@ assert.deepEqual(liveCatalogChecks.relationSemantics, [
     ],
     requiredConstraints: [],
   },
+  serviceRelation("feishu_account_bindings", {
+    id: "uuid", tenant_key: "text", union_id: "text", user_id: "text", auth_session_id: "text", step_up_hash: "text",
+    expires_at: timestampTz, revoked_at: timestampTz, created_at: timestampTz, updated_at: timestampTz,
+  }),
+  serviceRelation("feishu_bridge_nonces", { nonce: "uuid", actor_hash: "text", expires_at: timestampTz, created_at: timestampTz }),
+  serviceRelation("feishu_export_jobs", {
+    id: "uuid", binding_id: "uuid", user_id: "text", request_key: "text", dataset: "text", criteria: "jsonb",
+    state: "text", row_count: "integer", payload: "jsonb", error_code: "text", expires_at: timestampTz,
+    lease_id: "uuid", lease_until: timestampTz, created_at: timestampTz, completed_at: timestampTz,
+  }),
+  serviceRelation("feishu_bridge_audit", {
+    id: "bigint", actor_hash: "text", user_id: "text", operation: "text", resource_id: "text", outcome: "text", created_at: timestampTz,
+  }),
+  serviceRelation("operation_fault_resolutions", { fingerprint: "text", fixed_version: "text", fixed_at: timestampTz, fixed_by: "text" }),
 ]);
 assert.deepEqual(liveCatalogChecks.triggerSemantics, [
   {
@@ -704,7 +726,7 @@ assert.deepEqual(liveCatalogChecks.functionSecurityGroups.filter(group => !group
     "public.agent_catalog_canonical_json_v1(jsonb)": "d230b4e4ffe6d8204ee4ac3d2030dc30f8b26dedeab14b6ea8d00e3dc03f564e",
     "public.agent_catalog_projection_v1(public.agents)": "1d9fb6ba4019d6986a0758b6fc17476a577d5b65ed25f01aafb22b47f0cffe9a",
     "public.agent_catalog_utf16_v1(text)": "270e80afa92c2812d68b90fc1a70d55df9937faf5a01f9c3ca380197a95638ef",
-    "public.apply_agent_catalog_publication_v1(text,text,jsonb,jsonb,text,jsonb)": "adce1c197ddc88308fa6a90592788be9900d79af38224447af8ced2a72a76a70",
+    "public.apply_agent_catalog_publication_v1(text,text,jsonb,jsonb,text,jsonb)": "386c1c8b8fd620ebccb8eaef563935d68ec267b1f962a1ad9e6785e23a00d001",
     "public.read_agent_catalog_model_guard_v1(uuid)": "36020454bff4674a0c96a990386af6976afc0dcd7d1f9911d64187ff5160fbf6",
     "public.read_agent_catalog_publication_index_v1(text,text)": "dc85077a7303db4c48dcf1caf024e85fbdec7568fbc08f16a64ff2a213b78af8",
     "public.read_agent_catalog_publication_v1(text)": "a029625e856f9af4eade0ef45d2d6e1325f6b97af6ac6cda70a12776cf8b9434"
@@ -834,8 +856,19 @@ assert.deepEqual(liveCatalogChecks.functionSecurityGroups.filter(group => !group
     "public.lock_reviewed_deepseek_history_v1(text,uuid,text,text,text)": "3b44fd5bfcd0b7603207016c415952234e0618f22f09a04a6b6e5d6879b6f3a9",
     "public.lock_reviewed_text_activation_owner_v1(text,text)": "01138d5cee7c9a8d23babef02fd0288db35f04a3150e0db9d19c90919e9aae2d"
   }
-}
-
+},
+{
+  id: "feishu-business-bridge",
+  ownerRelation: "public.feishu_export_jobs",
+  ownerMustMatchRelationOwner: true,
+  securityDefinerRequired: false,
+  searchPath: ["pg_catalog", "public"],
+  requiredNonOwnerExecuteGrantees: ["service_role"],
+  allowedEffectiveExecutePrincipals: ["function_owner", "service_role"],
+  superuserInherentPrivilegeExcluded: true,
+  forbiddenExecutePrincipals: ["PUBLIC", "anon", "authenticated"],
+  functions: ["public.claim_feishu_export(uuid,text,text,text,jsonb)", "public.maintain_feishu_bridge()", "public.feishu_business_snapshot(text,date,date,text[])"],
+},
 ]);
 const purgeSecurityGroups = liveCatalogChecks.functionSecurityGroups.filter(group => group.functions.includes(purgeSignature));
 assert.deepEqual(purgeSecurityGroups, [{
@@ -859,8 +892,27 @@ assert.deepEqual(
     "20261010133000", "20261010134000", "20261010135000", "20261010140000",
     "20261012010000", "20261012011000", "20261012012000", "20261012013000",
     "20261012014000", "20261030010000", "20261030020000", "20261030030000", "20261030040000", "20261030050000", "20261030060000", "20261030070000", "20261030080000", "20261031010000", "20261103010000", "20261104010000",
+    "20261231124500", "20261231143000", "20261231151000", "20270101050000", "20270101093000",
   ],
 );
+for (const [version, filename, digest] of [
+  ["20261231143000", "cami_admin_self_redemption", "c85e66f9211a6b67f2eed7b1c161a3441c921787925ac9a7b433e41ec9801d40"],
+  ["20261231151000", "operating_review", "de0cb5fa55708b12055ca4bf32a16baa63dd896a0a7584ecaf0d13cea44dc081"],
+  ["20270101050000", "feishu_business_bridge", "5ab3063c0476319ea5f2e6f0623ffde5e8ed7e23dcb7864568c6672afd92eb78"],
+  ["20270101093000", "managed_service_grants", "323c2507a73bf0c8a8e51cb02610d4eba0e553e4c2cf6a9dfc5ebe805a597499"],
+] as const) {
+  const file = "supabase/migrations/" + version + "_" + filename + ".sql";
+  assert.equal(sha256(read(file)), digest, file);
+  assert.deepEqual(liveCatalogChecks.migrationLedger.requiredMigrations.find(item => item.version === version),
+    { version, file, sha256: digest }, "reviewed migration identity must match " + filename);
+}
+for (const name of ["operation_fault_resolutions", "feishu_account_bindings", "feishu_export_jobs", "feishu_bridge_nonces", "feishu_bridge_audit"]) {
+  assert.ok(table(name), "required service table " + name);
+}
+for (const name of ["redeem_cami_membership_atomic", "review_cards", "review_orders", "review_jobs", "review_faults", "review_receipts",
+  "review_retention", "review_resolve", "claim_feishu_export", "maintain_feishu_bridge", "feishu_business_snapshot"]) {
+  assert.ok(rpc(name), "required service RPC " + name);
+}
 const pendingCredentialMigrations = [
   { version: "20261030010000", file: "supabase/migrations/20261030010000_platform_configuration_pending_credentials.sql", sha256: "2823d96c17df7126859ae1f2f626007a62838f8d8802fcadcbb3844d98e593c3" },
   { version: "20261030020000", file: "supabase/migrations/20261030020000_platform_pending_credentials_base_and_llm_removal.sql", sha256: "2b0de90f3a940d855f9be68232433bb7d67321e2ca87f9a1ad3ad1efbd1c8532" },
@@ -2370,6 +2422,17 @@ const nativePublicationSignature = "public.apply_agent_catalog_publication_v1(te
 const oldPublicationSourceHash = "a38d4fa83bf02ed4729a7f179b4c8a0b77bf3f5bf0bb9e9d97282b019daaf00b";
 const reviewedPublicationSourceHash = "adce1c197ddc88308fa6a90592788be9900d79af38224447af8ced2a72a76a70";
 assert.ok(reviewedHistorySql.includes(oldPublicationSourceHash) && reviewedHistorySql.includes(reviewedPublicationSourceHash));
+const avatarMigration = {
+  version: "20261231124500",
+  file: "supabase/migrations/20261231124500_agent_avatar_owner_type.sql",
+  sha256: "a680394e1a3e85156f6517bfc44f1b87b415f4100981b2a18b8cf006e98f21d5",
+};
+const avatarSql = read(avatarMigration.file);
+const avatarPublicationSourceHash = "386c1c8b8fd620ebccb8eaef563935d68ec267b1f962a1ad9e6785e23a00d001";
+assert.equal(sha256(avatarSql), avatarMigration.sha256);
+assert.deepEqual(liveCatalogChecks.migrationLedger.requiredMigrations.find(entry => entry.version === avatarMigration.version), avatarMigration);
+assert.ok(avatarSql.includes(reviewedPublicationSourceHash) && avatarSql.includes(avatarPublicationSourceHash));
+assert.ok(avatarSql.includes("f.user_id::text=p_actor AND f.storage_key=v_asset"));
 const canonicalAgentCatalogSources: Record<string, string> = {};
 const catalogFunctionMatches = [...read(agentCatalogMigration.file).matchAll(/CREATE FUNCTION public[.]([a-z0-9_]+)\([^)]*\)[\s\S]*?AS \$\$([\s\S]*?)\$\$;/gu)];
 assert.deepEqual(catalogFunctionMatches.map(match => match[1]).sort(), Object.keys(agentCatalogRpcArguments).sort());
@@ -2419,7 +2482,7 @@ for (const group of liveCatalogChecks.functionSecurityGroups.filter(entry => ent
 function fixtureSourceDigest(signature: string) {
   // The reviewed migration patches this native body inside PostgreSQL. The digest is
   // independently pinned by the transaction rehearsal and checked against the live catalog.
-  if (signature === nativePublicationSignature) return reviewedPublicationSourceHash;
+  if (signature === nativePublicationSignature) return avatarPublicationSourceHash;
   const source = signature === purgeSignature ? canonicalPurgeSource : signature === digitalPreflightSignature ? digitalPreflightSource : canonicalGaoruiAssetSources[signature] || canonicalAgentCatalogSources[signature];
   return source ? sha256(source) : undefined;
 }
@@ -2459,7 +2522,7 @@ const validLiveFixture: LiveCatalogProjection = {
     name: entry.file.split("/").at(-1) || entry.file,
     hash: entry.sha256,
   })),
-  relationSemantics: liveCatalogChecks.relationSemantics.map((relation) => ({
+  relationSemantics: liveCatalogChecks.relationSemantics.map((relation: NonNullable<typeof contract.liveCatalogChecks>["relationSemantics"][number]) => ({
     relation: relation.relation,
     owner: relation.requiredOwnerRole ?? fixtureOwner,
     requiredOwner: relation.requiredOwnerRelation ? fixtureOwner : "",
