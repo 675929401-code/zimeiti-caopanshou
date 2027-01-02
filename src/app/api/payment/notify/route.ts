@@ -130,11 +130,19 @@ function callbackReference(value: string | null | undefined): string {
 }
 
 // POST /api/payment/notify - asynchronous provider callback.
+import { observePayment, observedOperation } from "@/lib/server/observed-operation";
+
 export async function POST(request: NextRequest) {
+  return observedOperation(request, "payment.notify", handlePOST);
+}
+
+async function handlePOST(request: NextRequest) {
   const probe = localCallbackProbe(request);
   if (probe) return probe;
   try {
     const params = await parseCallbackParams(request);
+    const order = params.trade_order_id || params.out_trade_no;
+    if (order) observePayment(request, order, "response.settlement");
 
     if (request.nextUrl.pathname === "/api/payment/preview-notify") {
       const identifiers = [params.trade_order_id, params.out_trade_no].filter(Boolean);
@@ -172,6 +180,10 @@ export async function POST(request: NextRequest) {
 
 // GET /api/payment/notify - synchronous EPay return URL.
 export async function GET(request: NextRequest) {
+  return observedOperation(request, "payment.notify", handleGET);
+}
+
+async function handleGET(request: NextRequest) {
   const url = new URL(request.url);
   const outTradeNo = url.searchParams.get("out_trade_no");
   const tradeStatus = url.searchParams.get("trade_status");

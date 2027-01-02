@@ -13,6 +13,16 @@ on:
         default: candidate
         type: choice
         options: [candidate, finalize]
+      cache_trial:
+        description: Cold or warm comparison only. Trials do not publish a candidate.
+        required: false
+        default: normal
+        type: choice
+        options: [normal, cold, warm]
+      cold_run:
+        description: For a warm trial only, use the cold report run ID and attempt joined by a dash
+        required: false
+        type: string
       service:
         description: Services in the immutable candidate
         required: true
@@ -51,6 +61,7 @@ jobs:
     timeout-minutes: 60
     env:
       PUPPETEER_SKIP_DOWNLOAD: "true"
+      CACHE_TRIAL: ${{ inputs.cache_trial || 'normal' }}
       RELEASE_ACCEPTANCE_TRUST_POLICY: deploy/policies/release-change-scope.v1.json
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -98,6 +109,7 @@ jobs:
           toolchain_sha="$(git rev-parse HEAD)"
           head_sha="$toolchain_sha"
           phase="${REQUESTED_PHASE:-candidate}"
+          if [[ "$phase" == finalize && "$CACHE_TRIAL" != normal ]]; then echo 'Cache trials are candidate-only' >&2; exit 2; fi
           requested="${REQUESTED_SERVICE:-web}"
           if [[ "$EVENT_NAME" == pull_request ]]; then
             test "$phase" = candidate
@@ -175,15 +187,54 @@ jobs:
           node scripts/verify-release-secret-exposure.mjs --candidate-commit "$RELEASE_HEAD_SHA" --history-base "$RELEASE_BASE_SHA" --history-head "$RELEASE_HEAD_SHA" --scope-receipt "$RELEASE_SCOPE_RECEIPT" --require-clean-candidate --receipt "$RUNNER_TEMP/release-secret-exposure.json"
           node scripts/release-change-validation-gate.mjs record --bundle "$RELEASE_VALIDATION_BUNDLE" --validation credential-scan --executor ci --evidence-root "$RELEASE_VALIDATION_EVIDENCE" --evidence-file "$RUNNER_TEMP/release-secret-exposure.json"
 
+      - name: Select build cache policy after source and secret checks
+        if: env.RELEASE_PHASE == 'candidate'
+        id: performance
+        env:
+          APPROVED_PROFILE: ${{ vars.RELEASE_CACHE_APPROVAL }}
+          COLD_RUN: ${{ inputs.cold_run }}
+          NODE_PIN: ${{ steps.toolchain.outputs.node_version }}
+          PNPM_PIN: ${{ steps.toolchain.outputs.pnpm_version }}
+          SCOPE_CLASS: ${{ steps.scope.outputs.classification }}
+          LOCK_DIGEST: ${{ hashFiles('pnpm-lock.yaml', 'voice-platform/pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json', 'voice-platform/package.json', 'patches/**') }}
+          BUILD_CONFIG_DIGEST: ${{ hashFiles('next.config.*', 'tsconfig*.json', 'postcss.config.*', 'tailwind.config.*', 'scripts/run-build.mjs', 'scripts/build-release-vnext.mjs', 'scripts/release-ci-performance.mjs', '.github/workflows/release-vnext.yml', 'deploy/policies/release-policy.json') }}
+        run: |
+          set -euo pipefail
+          node scripts/release-ci-performance.mjs start
+
+      - name: Restore pinned dependency store
+        if: steps.performance.outputs.restore == 'true' && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name != 'pull_request'
+        id: deps_restore
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/zmt-pnpm
+          key: ${{ steps.performance.outputs.storeKey }}
+
+      - name: Restore only webpack compiler intermediates
+        if: steps.performance.outputs.restore == 'true' && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name != 'pull_request'
+        id: web_restore
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: .next/cache/webpack
+          key: ${{ steps.performance.outputs.webpackKey }}
+          restore-keys: ${{ steps.performance.outputs.allowFallback == 'true' && steps.performance.outputs.webpackPrefix || '' }}
+
       - name: Install, verify, and audit source candidate
         if: env.RELEASE_PHASE == 'candidate'
         env:
           CHANGE_SCOPE: ${{ steps.scope.outputs.classification }}
           NODE_OPTIONS: "--max-old-space-size=8192"
         run: |
+          set -euo pipefail
+          node scripts/release-ci-performance.mjs mark restore
+          if [[ "${npm_config_store_dir:-}" == "$RUNNER_TEMP/zmt-pnpm" ]]; then
+            [[ "$(pnpm store path)" == "$RUNNER_TEMP/zmt-pnpm/"* ]] || { echo 'Unexpected dependency store' >&2; exit 2; }
+          fi
           pnpm install --frozen-lockfile
           if [[ ",$RELEASE_SERVICES," == *,voice,* ]]; then (cd voice-platform && pnpm --ignore-workspace install --frozen-lockfile); fi
+          node scripts/release-ci-performance.mjs mark install
           pnpm run validate
+          node scripts/release-ci-performance.mjs mark validate
           node scripts/verify-public-configuration-parity-zero-network.mjs
           for validation in targeted-typecheck-or-lint full-typecheck-and-lint; do
             node scripts/release-change-validation-gate.mjs record --bundle "$RELEASE_VALIDATION_BUNDLE" --validation "$validation" --executor ci --evidence-root "$RELEASE_VALIDATION_EVIDENCE" --evidence-label pnpm-validate --if-required
@@ -217,6 +268,7 @@ jobs:
             *) exit 2 ;;
           esac
           pnpm run release:vnext:audit
+          node scripts/release-ci-performance.mjs mark regression
           node scripts/release-change-validation-gate.mjs record --bundle "$RELEASE_VALIDATION_BUNDLE" --validation source-integrity --executor ci --evidence-root "$RELEASE_VALIDATION_EVIDENCE" --evidence-label release-vnext-audit
 
       - name: Build once, hash actual outputs, and bind the digest
@@ -229,6 +281,7 @@ jobs:
           IFS=',' read -ra services <<< "$RELEASE_SERVICES"
           for service in "${services[@]}"; do
             pnpm run "release:vnext:build:$service"
+            node scripts/release-ci-performance.mjs mark "build-$service"
             receipt="$RUNNER_TEMP/build-output-$service.json"
             node scripts/compute-release-build-output-digest.mjs --service "$service" --commit "$RELEASE_HEAD_SHA" --source-version "$source_version" --receipt "$receipt"
             build_root=.next; if [[ "$service" == voice ]]; then build_root=voice-platform/.next; fi
@@ -250,8 +303,47 @@ jobs:
           node scripts/release-change-validation-gate.mjs bind-control-plane --bundle "$RELEASE_VALIDATION_BUNDLE" --descriptor "$RELEASE_CANDIDATE_PACKAGES/control-plane/control-plane.descriptor.json"
           node scripts/release-change-validation-gate.mjs finalize --bundle "$RELEASE_VALIDATION_BUNDLE" --target source-candidate --evidence-root "$RELEASE_VALIDATION_EVIDENCE"
 
-      - name: Upload exact output and pending-required bundle
+      - name: Check the packaged outputs before saving reusable inputs
         if: env.RELEASE_PHASE == 'candidate'
+        run: |
+          set -euo pipefail
+          (cd "$RELEASE_CANDIDATE_PACKAGES" && sha256sum -c -- *.tar.gz.sha256)
+          node scripts/release-ci-performance.mjs mark package
+
+      - name: Save verified dependency store on protected main only
+        if: success() && steps.performance.outputs.save == 'true' && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name != 'pull_request' && steps.deps_restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/zmt-pnpm
+          key: ${{ steps.performance.outputs.storeKey }}
+
+      - name: Save only verified webpack intermediates on protected main
+        if: success() && steps.performance.outputs.save == 'true' && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name != 'pull_request' && steps.web_restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: .next/cache/webpack
+          key: ${{ steps.performance.outputs.webpackKey }}
+
+      - name: Record candidate timings and independent build identities
+        if: env.RELEASE_PHASE == 'candidate'
+        env:
+          DEPS_HIT: ${{ steps.deps_restore.outputs.cache-hit }}
+          WEB_HIT: ${{ steps.web_restore.outputs.cache-hit }}
+          WEB_MATCH: ${{ steps.web_restore.outputs.cache-matched-key }}
+        run: |
+          node scripts/release-ci-performance.mjs finish save
+
+      - name: Upload build timing report separately
+        if: env.RELEASE_PHASE == 'candidate'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-performance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-performance.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload exact output and pending-required bundle
+        if: env.RELEASE_PHASE == 'candidate' && env.CACHE_TRIAL == 'normal'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: release-candidate-${{ steps.resolve.outputs.subject_sha }}

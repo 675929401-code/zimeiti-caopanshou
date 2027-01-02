@@ -61,6 +61,7 @@ const billing = load("lib/billing", { ...storage, "./db": {}, "./text-model-pric
 const shared = { ...storage, "@/lib/billing": { ...billing, getBillingConfig: async () => policy }, "@/lib/text-model-pricing": pricing };
 const handlers = load("app/api/admin/models/route", {
   ...api, ...shared, "@/lib/llm-model-validation-gate": validation, "@/lib/model-activation-gate": activation,
+  "@/lib/text-credential-rotation": load("lib/text-credential-rotation"),
   "@/lib/llm-provider-contract": load("lib/llm-provider-contract"), "@/lib/model-price-rounding": load("lib/model-price-rounding"),
   "@/lib/model-exchange": { isExchangeType: type => type === "text" },
   "@/lib/model-retirement": { isPermanentlyRetiredModel: () => false },

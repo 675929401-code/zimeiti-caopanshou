@@ -61,7 +61,13 @@ async function readPublicRefundSummary(
 }
 
 // GET /api/payment/status?order=xxx - 查询支付订单状态
+import { observedOperation, observePayment } from "@/lib/server/observed-operation";
+
 export async function GET(request: NextRequest) {
+  return observedOperation(request, "payment.status", handleGET);
+}
+
+async function handleGET(request: NextRequest) {
   try {
     const token = getTokenFromHeaders(request.headers);
     if (!token) {
@@ -90,6 +96,7 @@ export async function GET(request: NextRequest) {
     if (initial.error) throw new Error('PAYMENT_ORDER_READ_UNAVAILABLE');
     if (!initial.data) return NextResponse.json({ error: "订单不存在" }, { status: 404 });
     let order = initial.data;
+    observePayment(request, tradeOrderId, "response.settlement");
 
     // 💡 主动检测：如果订单仍为 pending，主动查询支付平台确认是否已支付
     // 场景：迅虎回调经常不到达服务器，需要通过主动查询兜底到账。
@@ -177,6 +184,7 @@ export async function GET(request: NextRequest) {
       order = committed.data;
     }
 
+    let creditedAt: string | null = null;
     let settlementStatus: "credited" | "reconciliation_required" | "awaiting_payment" | "not_credited" = "not_credited";
     let balanceCredited = false;
     let publicStatus = String(order.status || "pending");
@@ -212,7 +220,7 @@ export async function GET(request: NextRequest) {
       const expectedOperationKind = order.type === "credits" ? "credit_topup" : order.type === "cash" ? "cash_topup" : "";
       const { data: walletOperations, error: walletError } = await supabase
         .from("wallet_operations")
-        .select("id,user_id,wallet,operation_kind,idempotency_key,status,amount,delta,balance_before,balance_after")
+        .select("id,user_id,wallet,operation_kind,idempotency_key,status,amount,delta,balance_before,balance_after,completed_at")
         .eq("user_id", userId)
         .eq("idempotency_key", idempotencyKey)
         .eq("operation_kind", expectedOperationKind)
@@ -251,6 +259,7 @@ export async function GET(request: NextRequest) {
       });
       settlementStatus = settlement.status;
       balanceCredited = settlement.balanceCredited;
+      if (balanceCredited) creditedAt = walletOperations?.[0]?.completed_at ?? null;
       if (!balanceCredited) {
         publicStatus = "reconciliation_required";
         console.warn("[支付状态] 历史 paid 标记缺少完整到账证据，已阻止用户侧成功展示", {
@@ -286,6 +295,7 @@ export async function GET(request: NextRequest) {
         payment_provider: order.payment_provider,
         created_at: order.created_at,
         paid_at: order.paid_at,
+        credited_at: creditedAt,
         credits_amount: order.credits_amount ? Number(order.credits_amount) : null,
         expire_at: order.expire_at,
         settlement_status: settlementStatus,

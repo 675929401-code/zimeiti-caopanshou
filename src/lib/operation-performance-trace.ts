@@ -16,7 +16,7 @@ export const operationPerformancePhases = [
 
 export type OperationPerformancePhase = (typeof operationPerformancePhases)[number];
 export type OperationPerformanceOutcome = "in_progress" | "success" | "warning" | "error" | "cancelled" | "unknown";
-export type OperationPerformanceDomain = "chat" | "extract" | "admin" | "image" | "video" | "voice" | "storage" | "other";
+export type OperationPerformanceDomain = "chat" | "extract" | "admin" | "auth" | "payment" | "image" | "video" | "voice" | "storage" | "other";
 
 export interface OperationPerformanceCorrelation {
   request_id: string;

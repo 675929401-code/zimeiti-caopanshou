@@ -8,9 +8,10 @@ interface FallbackProps {
   error: Error;
   moduleName: string;
   onRetry: () => void;
+  faultId?: string | null;
 }
 
-function DefaultFallback({ error, moduleName, onRetry }: FallbackProps) {
+function DefaultFallback({ error, moduleName, onRetry, faultId }: FallbackProps) {
   const chunkLoadFailed = isChunkLoadError(error);
 
   return (
@@ -26,7 +27,8 @@ function DefaultFallback({ error, moduleName, onRetry }: FallbackProps) {
       <p className={`text-xs text-red-500/70 mb-3 max-w-xs text-center${chunkLoadFailed ? "" : " truncate"}`}>
         {chunkLoadFailed
           ? "刷新会重新加载页面。请先保存其他未提交内容，再刷新页面恢复。"
-          : error.message}
+          : "请稍后重试或联系管理员。"}
+        {faultId && <span className="block select-all">故障号 {faultId}</span>}
       </p>
       <button
         onClick={onRetry}
@@ -53,6 +55,7 @@ interface Props {
 interface State {
   error: Error | null;
   key: number;
+  faultId?: string | null;
 }
 
 /**
@@ -82,7 +85,8 @@ export class FeatureErrorBoundary extends Component<Props, State> {
 
   componentDidCatch() {
     console.error("[FeatureErrorBoundary] 模块渲染异常");
-    reportClientRenderError();
+    const error = this.state.error;
+    void reportClientRenderError().then(faultId => { if (error === this.state.error) this.setState({ faultId }); });
   }
 
   handleRetry = () => {
@@ -91,13 +95,14 @@ export class FeatureErrorBoundary extends Component<Props, State> {
       window.location.reload();
       return;
     }
-    this.setState({ error: null, key: this.state.key + 1 });
+    this.setState({ error: null, faultId: null, key: this.state.key + 1 });
   };
 
   render() {
     if (this.state.error) {
       if (this.props.fallback) {
         return this.props.fallback({
+          faultId: this.state.faultId,
           error: this.state.error,
           moduleName: this.props.moduleName,
           onRetry: this.handleRetry,
@@ -105,6 +110,7 @@ export class FeatureErrorBoundary extends Component<Props, State> {
       }
       return (
         <DefaultFallback
+          faultId={this.state.faultId}
           error={this.state.error}
           moduleName={this.props.moduleName}
           onRetry={this.handleRetry}

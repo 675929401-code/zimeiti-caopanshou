@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { localDevelopmentSet } from "./lib/release-development-files.mjs";
+import { localDevelopmentSet, reviewedPromotion } from "./lib/release-development-files.mjs";
 
 const manifest = "deploy/policies/local-development-files.v1.json";
 const optional = ["scripts/verify-opt-a.ts", "scripts/verify-opt-b.mjs", "scripts/verify-opt-c.ts"];
@@ -38,6 +38,16 @@ assert.throws(() => localDevelopmentSet(manifest, { ...input, reviewedSha256: {}
 const oldNote = "docs/本地核对（示例）验收报告-2026-09-21.md";
 assert.throws(() => localDevelopmentSet(manifest, spec(["docs/部署验收报告-2026-09-21.md"])));
 const guarded = localDevelopmentSet(manifest, spec([...optional, oldNote]));
+const old = spec(optional);
+const prior = localDevelopmentSet(manifest, old).optional;
+const incoming = new Set([optional[0]]);
+const indexed = new Set(optional);
+const accept = (file, tracked, target, actual) => reviewedPromotion(file, tracked, target, prior, old, actual);
+assert.equal(accept(optional[0], indexed, incoming, digest), true);
+assert.equal(accept(optional[0], new Set(), incoming, digest), false);
+assert.equal(accept(optional[1], indexed, incoming, digest), false);
+assert.equal(accept(optional[0], indexed, incoming, "f".repeat(64)), false);
+assert.equal(accept("scripts/verify-other.ts", indexed, incoming, digest), false);
 const fixtures = [manifest, "src/work.ts", ...optional, oldNote].map(file);
 guarded.observe(optional[0], Buffer.from('import "./verify-opt-b.mjs"'));
 assert.equal(guarded.partition(fixtures, [], []).stats.files, 4);

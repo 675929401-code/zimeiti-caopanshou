@@ -132,9 +132,7 @@ export function RouteProviderBoundary({ children }: { children: ReactNode }) {
       {requiresMainSiteSignIn(pathname) ? <StandaloneMainSiteEntry>{children}</StandaloneMainSiteEntry> : children}
       <Toaster position="top-center" richColors />
     </ErrorBoundary>}
-    {surface !== "pending" && surface !== "commerce" && <>
-      <DiagnosticSentry />
-      <VersionChecker />
-    </>}
+    {surface !== "pending" && <DiagnosticSentry monitorOnly={surface === "commerce"} />}
+    {surface !== "pending" && surface !== "commerce" && <VersionChecker />}
   </>;
 }

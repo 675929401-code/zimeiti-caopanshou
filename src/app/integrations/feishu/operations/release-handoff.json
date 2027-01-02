@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "route": "/integrations/feishu/operations",
+  "audiences": ["admin"],
+  "navigation": {
+    "mode": "contextual",
+    "from": "/integrations/feishu",
+    "source": "src/app/integrations/feishu/page.tsx"
+  },
+  "dependencies": {
+    "apis": [
+      "src/app/api/admin/access-control/self/route.ts",
+      "src/app/api/admin/access-control/unlock/route.ts",
+      "src/app/api/admin/management-report/route.ts",
+      "src/app/api/admin/business-data/route.ts",
+      "src/app/api/admin/operating-dashboard/route.ts",
+      "src/app/api/admin/users/route.ts",
+      "src/app/api/admin/revenue/route.ts",
+      "src/app/api/admin/payment-orders/route.ts",
+      "src/app/api/admin/user-transactions/route.ts"
+    ],
+    "assets": [],
+    "configuration": ["src/lib/admin-governance.ts", "src/lib/business-data-standard.ts"],
+    "environment": [],
+    "migrations": ["supabase/migrations/20270101050000_feishu_business_bridge.sql"],
+    "storage": ["deploy/policies/database-contract.v1.json"]
+  }
+}

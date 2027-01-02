@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCreditBalance } from "@/lib/wallet-display";
 /**
  * 🔒 核心底层代码 — 锁定保护
  *
@@ -11,6 +12,7 @@
  */
 
 import { useState, useEffect, useRef } from "react";
+import { RechargeSuccess, useRechargeAcknowledgement } from "@/components/wallet-card-receipt";
 import { matchesCheckout, receiptSettled } from "@/lib/payment-receipt";
 import {
   Dialog,
@@ -186,6 +188,8 @@ export function RechargeDialog({
   const checkPaymentRef = useRef<(() => void) | null>(null);
   const checkoutEpoch = useRef(0);
   const confirmedToken = useRef("");
+  const [creditedAt, setCreditedAt] = useState<string | null>(null);
+  const {reset:resetReceipt, ...ack} = useRechargeAcknowledgement();
   const [settledWallet, setSettledWallet] = useState<PaymentWallet | null>(null);
   const [walletLoading, setWalletLoading] = useState(true);
   const [walletRead, setWalletRead] = useState(0);
@@ -386,7 +390,9 @@ export function RechargeDialog({
         if (data.order?.status === "paid" && data.order?.balance_credited === true && receiptSettled(data.order)) {
           terminal = true;
           clearPaymentIdempotencyKey(checkout.idempotencyKey);
+          resetReceipt();
           confirmedToken.current = token;
+          setCreditedAt(data.order.credited_at ?? null);
           setWalletLoading(true);
           setPaymentView("success");
           notifyPaymentCredited(token);
@@ -440,7 +446,7 @@ export function RechargeDialog({
       window.removeEventListener("auth-state-changed", resetOnAccountChange);
       window.removeEventListener("storage", resetOnAccountChange);
     };
-  }, [open, paymentView, qrcodeData]);
+  }, [open, paymentView, qrcodeData, resetReceipt]);
 
   const handleRecharge = async () => {
     if (createInFlightRef.current) return;
@@ -560,10 +566,21 @@ export function RechargeDialog({
     && Boolean(selectedMethodObj?.available)
     && (activeTab === "cash" || creditsConfigReady);
 
+  const finishReceipt = (destination?:string) => {
+    if (paymentView !== "success" || !qrcodeData) {onOpenChange(false);return;}
+    void ack.finish(confirmedToken.current, {kind:"online", ref:qrcodeData.tradeOrderId}, () => {
+      onOpenChange(false);
+      if (destination) window.location.assign(destination);
+    });
+  };
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={next=>{if(next)onOpenChange(true);else finishReceipt();}}>
       <DialogContent
-        className={`sm:max-w-[460px] p-0 gap-0 overflow-y-auto ${styles.cashier}`}
+        data-platform-popup={paymentView === "success" ? "account-reader" : undefined}
+        showCloseButton={paymentView !== "success"}
+        className={paymentView === "success" ? "push-notification-surface push-notification-reader"
+          : `sm:max-w-[460px] p-0 gap-0 overflow-y-auto ${styles.cashier}`}
         onOpenAutoFocus={(event) => {
           const active = document.activeElement;
           focusReturnRef.current = active instanceof HTMLElement && active !== document.body
@@ -640,7 +657,7 @@ export function RechargeDialog({
                         <Coins className="w-3.5 h-3.5 text-[var(--primary)]" />
                         <span className="text-xs text-[var(--text-secondary)]">积分余额</span>
                       </div>
-                      <span className="text-xl font-bold text-[var(--primary)]">{credits.toLocaleString()}</span>
+                      <span className="text-xl font-bold text-[var(--primary)]">{formatCreditBalance(credits)}</span>
                     </div>
                   )}
                   {showCashTab && (
@@ -887,35 +904,25 @@ export function RechargeDialog({
 
         {/* ========== 支付成功视图 ========== */}
         {paymentView === "success" && qrcodeData && (
-          <div className="px-6 py-7">
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2 text-lg">
-                <CheckCircle2 aria-hidden="true" className="size-5 text-emerald-600" />充值成功
-              </DialogTitle>
-              <DialogDescription>到账已确认，可在收支记录或站内通知核对。</DialogDescription>
-            </DialogHeader>
-            <dl className="mt-5 grid grid-cols-2 gap-3 rounded-lg border border-[var(--border)] p-4 text-sm">
-              <div>
-                <dt className="text-[var(--muted-foreground)]">本次到账</dt>
-                <dd className="mt-1 font-semibold">{qrcodeData.payType === "credits"
-                  ? `${qrcodeData.creditsAmount?.toLocaleString("zh-CN")} 积分`
-                  : `¥${qrcodeData.payAmount.toFixed(2)}`}</dd>
-              </div>
-              <div>
-                <dt className="text-[var(--muted-foreground)]">{qrcodeData.payType === "credits" ? "当前可用积分" : "当前现金余额"}</dt>
-                <dd className="mt-1 font-semibold" aria-live="polite">{walletLoading ? "读取中…" : settledWallet
-                  ? qrcodeData.payType === "credits" ? settledWallet.credits.toLocaleString("zh-CN") : `¥${settledWallet.cashBalance.toFixed(2)}`
-                  : "暂时无法读取"}</dd>
-              </div>
-            </dl>
-            {!walletLoading && !settledWallet && (
-              <Button variant="ghost" size="sm" className="mt-2" onClick={() => setWalletRead(value => value + 1)}>重新读取余额</Button>
-            )}
-            <div className="mt-5 flex flex-wrap justify-end gap-2">
-              <Button variant="outline" asChild><a href={`/payment/result?order=${encodeURIComponent(qrcodeData.tradeOrderId)}`}>查看到账详情</a></Button>
-              <Button onClick={() => onOpenChange(false)}>完成</Button>
-            </div>
-          </div>
+          <RechargeSuccess
+            title={qrcodeData.payType === "credits" ? "积分充值已到账" : "现金充值已到账"}
+            content={qrcodeData.payType === "credits"
+              ? `本次充值 ¥${qrcodeData.payAmount.toFixed(2)}，已到账 ${qrcodeData.creditsAmount?.toLocaleString("zh-CN")} 积分。`
+              : `本次充值 ¥${qrcodeData.payAmount.toFixed(2)}，已到账现金钱包。`}
+            creditedAt={creditedAt}
+            ack={ack}
+            onRead={() => finishReceipt()}
+            onLater={() => onOpenChange(false)}
+            onDetails={() => finishReceipt("/payment/result?order=" + encodeURIComponent(qrcodeData.tradeOrderId))}
+          >
+            <p aria-live="polite">
+              {qrcodeData.payType === "credits" ? "当前可用积分" : "当前现金余额"} {walletLoading ? "读取中…" : settledWallet
+                ? qrcodeData.payType === "credits" ? formatCreditBalance(settledWallet.credits) : `¥${settledWallet.cashBalance.toFixed(2)}`
+                : "暂时无法读取"}
+              {!walletLoading && !settledWallet &&
+                <button type="button" className="ml-2 underline" onClick={() => setWalletRead(value => value + 1)}>重新读取余额</button>}
+            </p>
+          </RechargeSuccess>
         )}
       </DialogContent>
     </Dialog>

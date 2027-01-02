@@ -52,7 +52,7 @@ assert.match(source("src/lib/announcement-domain.ts"), /CORNER_NOTIFICATION_NAME
 assert.match(popup, /if \(allowAutoOpen && newlyPushed\)[\s\S]*?queueToast\(newlyPushed\)/u, "在线新增公告进入共享展示队列");
 assert.match(popup, /currentAppToastOwner\(\) === "announcement"/u, "公告小窗必须持有唯一共享展示位");
 assert.match(popup, /<Dialog open=\{readerOpen\}[\s\S]*?onOpenChange=\{\(open\) => \{ if \(!open\) closeReader\(\); \}\}/u, "Escape 关闭走 closeReader");
-assert.match(article, /aria-label="暂时关闭站内信"/u);
+assert.match(article, /aria-label=\{receipt \? "已阅读并关闭" : "暂时关闭站内信"\}/u);
 
 const accountCenter = source("src/components/account-notification-center.tsx");
 assert.match(accountCenter, /notice-reader-body min-h-0 overflow-y-auto overscroll-contain/u, "账号长文必须在正文区内滚动");

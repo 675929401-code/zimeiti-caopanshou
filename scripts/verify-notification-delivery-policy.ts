@@ -29,10 +29,12 @@ for (const [name, source] of [["account", account], ["announcement", announcemen
 }
 
 match(account, /if \(newlyArrived\)[\s\S]*?queueToast\(newlyArrived\.id\)/u, "account: ONLINE_DELIVERY_MUST_USE_TOAST");
-match(account, /unreadItems\.length > 0 && !toastIdRef\.current[\s\S]*?queueToast\(unreadItems\[0\]\.id\)/u, "account: REFRESHED_UNREAD_MUST_KEEP_REMINDER");
+match(account, /unreadItems\.length > 0 && \(!toastIdRef\.current \|\| !unreadItems\.some\(item => item\.id === toastIdRef\.current\)\)[\s\S]*?queueToast\(unreadItems\[0\]\.id\)/u, "account: REFRESHED_UNREAD_MUST_KEEP_REMINDER");
 match(account, /onOpen=\{\(\) => openDialog\(toastItem\.id\)\}/u, "account: TOAST_DETAILS_MUST_KEEP_ID");
 match(account, /itemsRef\.current = next;\s*setItems\(next\);\s*closeDialog\(\)/u, "account: ACK_SUCCESS_USES_REFRESHED_INBOX");
 match(account, /receipt\?\.success !== true[\s\S]*?receipt\.status !== "read"[\s\S]*?receipt\.notificationId !== notification\.id/u, "account: ACK_MUST_VALIDATE_BUSINESS_RECEIPT");
+match(account, /if \(isRechargeNotice\(toastItem\)\) \{\s*void markRead\(toastItem\);\s*return;/u, "account: RECHARGE_CORNER_CLOSE_ACKNOWLEDGES_ONLY_THAT_RECEIPT");
+match(account, /if \(selected && !selected\.is_read && isRechargeNotice\(selected\)\) \{\s*void markRead\(selected\);\s*return;/u, "account: RECHARGE_DETAIL_CLOSE_ACKNOWLEDGES_ONLY_THAT_RECEIPT");
 const accountClose = account.slice(account.indexOf("const closeDialog"), account.indexOf("const headers"));
 noMatch(accountClose, /markRead|method:\s*"PUT"/u, "account: CLOSE_MUST_NOT_MARK_READ");
 

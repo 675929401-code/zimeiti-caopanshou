@@ -9,6 +9,8 @@
  * - 数据脱敏：不上报对话内容正文，只记录时序、状态、错误信息
  */
 
+import { toast } from "sonner";
+import { browserFaultAction, faultPage, safeFaultMetadata, safeFaultRoute } from "@/lib/operation-fault-policy";
 import { recordProductUsageEvent } from "@/lib/product-usage-client";
 import type { ProductUsageFeatureKey } from "@/lib/product-usage-contract";
 
@@ -70,6 +72,7 @@ function operationDescriptor(path: string): OperationDescriptor | null {
   if (path.startsWith("/api/storage") || path.startsWith("/api/media-history")) return { domain: "storage", operation: "storage.request" };
   if (path.startsWith("/api/admin")) return { domain: "admin", operation: "admin.request" };
   if (/^\/api\/(commerce|storyboard|youcai|publishing|digital-human|publish-center)(?:\/|$)/u.test(path)) return { domain: "other", operation: "workspace.request" };
+  if (safeFaultRoute(path)) return { domain: "other", operation: "workspace.request" };
   return null;
 }
 
@@ -147,16 +150,42 @@ function responseKind(response: Response): "json" | "stream" | "media" | "empty"
   return "unknown";
 }
 
+let lastNotice = 0;
+function showFaultNumber(id: string, recorded: boolean) {
+  if (Date.now() - lastNotice < 10000) return;
+  lastNotice = Date.now();
+  toast.error(recorded ? "操作出现异常" : "操作异常，故障记录尚未确认", {
+    description: "故障号 " + id + "。涉及扣费时，请先核对原单。",
+    duration: 15000, closeButton: true,
+    action: {label: "复制编号", onClick: () => {
+      void navigator.clipboard?.writeText(id).then(() => toast.success("已复制故障号")).catch(() => toast.info("请手动复制 " + id));
+    }},
+  });
+}
+
 function submitFlightEvent(payload: Record<string, unknown>): void {
   try {
     const token = localStorage.getItem("auth_token");
-    if (!token) return;
+    const id = String(payload.id);
+    const metadata = (payload.metadata || {}) as Record<string, unknown>;
+    const requestId = typeof metadata.request_id === "string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/iu.test(metadata.request_id) ? metadata.request_id : id;
+    const page = faultPage(window.location.pathname);
+    const path = String(payload.route);
+    const method = typeof metadata.method === "string" ? metadata.method : undefined;
+    const action = browserFaultAction(path, method);
+    const fixedPath = action.split(".").slice(0,-1).join("/");
+    const safe = { ...payload, route: "/api/" + fixedPath, operation: action,
+      metadata: { ...safeFaultMetadata(metadata), page_path: "/" + page, request_id: requestId } };
+    if (!token) { showFaultNumber(requestId, requestId !== id); return; }
     const xhr = new XMLHttpRequest();
     xhr.open("POST", FLIGHT_ENDPOINT);
     xhr.setRequestHeader("Content-Type", "application/json");
     xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.timeout = 5_000;
-    xhr.send(JSON.stringify(payload));
+    xhr.onloadend = () => {
+      if (localStorage.getItem("auth_token") === token) showFaultNumber(requestId, xhr.status === 201 || xhr.status === 200);
+    };
+    xhr.send(JSON.stringify(safe));
   } catch {
     // The recorder is best-effort and can never block a user operation.
   }
@@ -168,6 +197,7 @@ export function startDiagnosticMonitoring() {
   monitoringActive = true;
   window.addEventListener("beforeunload", () => { pageLifecycleEnding = true; });
   window.addEventListener("pagehide", () => { pageLifecycleEnding = true; });
+  window.addEventListener("pageshow", () => { pageLifecycleEnding = false; });
 
   // 1. 监听 JS 运行时错误
   window.addEventListener("error", (event) => {
@@ -193,6 +223,10 @@ export function startDiagnosticMonitoring() {
     const method = requestMethod(args[0], args[1]);
     const signal = requestSignal(args[0], args[1]);
     const prepared = prepareTrace(args[0], args[1]);
+    const params = new URL(url, window.location.origin).searchParams;
+    // Never send an upstream identifier or a query string. Only internal video IDs are eligible.
+    const task = path.startsWith("/api/video/") ? params.get("taskId") || params.get("task_id") : null;
+    const taskId = task && /^vt_[a-f0-9]{40}$/iu.test(task) ? task : undefined;
     const startTime = Date.now();
     const startedPageUrl = window.location.href;
     const productFeature = method !== "GET" && method !== "HEAD" ? productUsageFeatureForApi(path) : null;
@@ -226,6 +260,8 @@ export function startDiagnosticMonitoring() {
           error_code: `HTTP_${response.status}`,
           summary: "关键业务请求返回错误状态",
           metadata: {
+            request_id: response.headers.get("x-fault-id"),
+            task_id: response.headers.get("x-task-id") || taskId,
             method,
             transport: "fetch",
             response_kind: responseKind(response),
@@ -275,6 +311,7 @@ export function startDiagnosticMonitoring() {
         error_code: "FETCH_NETWORK_ERROR",
         summary: "浏览器未收到关键业务请求响应",
         metadata: {
+          task_id: taskId,
           method,
           transport: "fetch",
           response_kind: "unknown",
@@ -554,13 +591,16 @@ async function autoReport(
   _description: string,
   extraContext?: Record<string, unknown>
 ) {
+  if (["auth_login_failed", "auth_token_expired", "payment_timeout"].includes(problemType)) return;
   // 按问题类型节流（不同类型互不影响）
   const now = Date.now();
   const lastReport = throttleMap.get(problemType) || 0;
   if (now - lastReport < THROTTLE_MS) return;
   throttleMap.set(problemType, now);
 
-  const route = typeof extraContext?.api_url === "string" ? normalizePath(extraContext.api_url) : "/api/system";
+  const moduleName = problemType.split("_")[0];
+  const route = typeof extraContext?.api_url === "string" ? normalizePath(extraContext.api_url)
+    : ["chat","payment","video","cover","auth"].includes(moduleName) ? "/api/" + moduleName : "/api/system";
   const descriptor = operationDescriptor(route) || { domain: "system", operation: "system.request" };
   const trace = extraContext?.trace_id;
   submitFlightEvent({
@@ -571,6 +611,7 @@ async function autoReport(
     phase: "response",
     outcome: "error",
     route,
+    metadata: safeFaultMetadata(extraContext),
     error_code: problemType.toUpperCase(),
   });
 }

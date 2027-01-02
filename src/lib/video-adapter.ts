@@ -1,5 +1,5 @@
 import { isPublicHttpsVideoAssetUrl } from "./video-public-url";
-import {videoRejectionCategory, toApisTerminalFailureCode, type VideoRejection} from './video-submission-diagnostics';
+import {videoRejectionCategory, videoRefusalEvidence, toApisTerminalFailureCode, type VideoRejection} from './video-submission-diagnostics';
 import { gaoruiOmniBody, jimengVideoBody } from "./relay-video-bodies";
 import { jimengTier, JIMENG_TASKS, JIMENG_MIN_SECONDS } from "./suanlicheng-jimeng";
 import { createHash } from "node:crypto";
@@ -188,6 +188,7 @@ export interface VideoTaskResult {
   /** A dispatched request without a reliable acknowledgement must not be resubmitted. */
   submissionOutcome?: "unknown";
   submissionRejection?: VideoRejection;
+  refusalEvidence?: ReturnType<typeof videoRefusalEvidence>;
   /** Redacted receipt facts for reconciling an unknown upstream submission. */
   submissionReceipt?: VideoSubmissionReceiptEvidence;
 }
@@ -472,6 +473,60 @@ function requestedResolution(params: VideoGenerateParams): { value: string; expl
   };
 }
 
+// Muse uses distinct frame and reference slots. This branch never falls back
+// to the legacy size/quality/image_urls schema or to another relay's Muse.
+function isGaoruiMuse(config: VideoModelConfig) {
+  return config.protocol_type === "gaorui_video" && config.model_name === "muse-video-2.0";
+}
+
+function gaoruiMuseBody(config: VideoModelConfig, params: VideoGenerateParams, dispatch: boolean) {
+  const fail = (parameter: VideoParameterContractIssue["parameter"], message: string): never => {
+    throw new VideoParameterContractError({ status: 422, code: "VIDEO_PARAMETER_UNSUPPORTED_BY_PROTOCOL",
+      parameter, message: "Meta Muse 2.0 " + message + "，本次未提交" });
+  };
+  if (!/^https:\/\/gaorui\.cc(?:\/v1)?\/?$/u.test(config.api_endpoint)
+    || config.api_protocol_config?.adapter_contract !== "gaorui_muse_video_2.v1") {
+    fail("mediaInputs", "需要绑定高瑞原生接口");
+  }
+  const seconds = params.duration ?? config.duration_seconds;
+  if (!Number.isInteger(seconds) || seconds < 4 || seconds > 30) fail("duration", "仅支持 4 至 30 整数秒");
+  const ratio = params.aspectRatio || "16:9";
+  if (!["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"].includes(ratio)) fail("aspectRatio", "画幅不支持");
+  if (params.resolutionTier && params.resolutionTier !== "720p"
+    || params.resolution && !["720p", "1280x720", "720x1280"].includes(params.resolution)
+    || params.resolution === "1280x720" && ratio !== "16:9" || params.resolution === "720x1280" && ratio !== "9:16") {
+    fail("resolution", "仅支持 720p 和匹配的画幅");
+  }
+  if (params.generateAudio !== undefined && params.generateAudio !== true) fail("generateAudio", "不支持关闭全部声音");
+  if (typeof params.prompt !== "string" || !params.prompt.trim()) fail("mediaInputs", "需要提示词");
+  if (params.negativePrompt !== undefined && (typeof params.negativePrompt !== "string" || params.negativePrompt.length > 1000)) {
+    fail("negativePrompt", "负向提示词最多 1000 字");
+  }
+  const slot = (value?: string) => value === undefined || typeof value === "string" && !value.trim() ? [] : [value];
+  if (params.imageUrls !== undefined && !Array.isArray(params.imageUrls)
+    || params.audioUrls !== undefined && !Array.isArray(params.audioUrls)) fail("mediaInputs", "参考素材格式不正确");
+  const first = slot(params.imageUrl)[0], last = slot(params.lastFrameUrl)[0];
+  const images = [...slot(params.referenceImageUrl), ...(params.imageUrls ?? [])];
+  const audios = [...slot(params.audioUrl), ...(params.audioUrls ?? [])];
+  const video = slot(params.sourceVideoUrl)[0];
+  const all = [...slot(params.imageUrl), ...slot(params.lastFrameUrl), ...slot(params.sourceVideoUrl), ...images, ...audios];
+  if (all.some(value => typeof value !== "string" || !value.trim() || (dispatch && !isPublicHttpsVideoAssetUrl(value)))) {
+    fail("mediaInputs", "素材地址无效，需要可访问的 HTTPS 地址");
+  }
+  if (images.length > 20 || audios.length > 5) fail("mediaInputs", "参考图最多 20 张、参考音频最多 5 段");
+  if (last && !first) fail("mediaInputs", "尾帧需要同时提供首帧");
+  const extend = params.seedanceVideoMode === "extend";
+  if (params.seedanceVideoMode === "edit" || extend && !video) fail("mediaInputs", "视频模式不匹配");
+  if (first && (images.length || audios.length || video) || extend && (images.length || audios.length)) {
+    fail("mediaInputs", "首尾帧、续写和多素材参考需分开使用");
+  }
+  return { model: config.model_name, prompt: params.prompt, seconds: String(seconds), resolution: "720p",
+    aspect_ratio: ratio, mute_voice: false, ...(params.negativePrompt ? {negative_prompt: params.negativePrompt} : {}),
+    ...(first ? {first_frame: first} : {}), ...(last ? {last_frame: last} : {}),
+    ...(images.length ? {reference_images: images} : {}), ...(audios.length ? {reference_audios: audios} : {}),
+    ...(video ? extend ? {previous_video: video} : {reference_videos: [video]} : {}) };
+}
+
 /**
  * Guard the priced parameters whose legacy adapters previously omitted or
  * altered values. A configured field is the explicit protocol declaration;
@@ -557,6 +612,13 @@ export function validateVideoParameterContract(
       const parameter = /INPUT_UNSUPPORTED/u.test(message) ? "mediaInputs" : /RESOLUTION/u.test(message) ? "resolution" : /DURATION/u.test(message) ? "duration" : /RATIO/u.test(message) ? "aspectRatio" : /NEGATIVE/u.test(message) ? "negativePrompt" : /AUDIO/u.test(message) ? "generateAudio" : "resolution";
       return { status: 422, code: "VIDEO_PARAMETER_UNSUPPORTED_BY_PROTOCOL", parameter, message };
     }
+  }
+  if (isGaoruiMuse(config)) {
+    try { gaoruiMuseBody(config, params, false); } catch (error) {
+      if (error instanceof VideoParameterContractError) return { status: 422, code: error.code, parameter: error.parameter, message: error.message };
+      throw error;
+    }
+    return null;
   }
   const nativeDurationIssue = nativeIntegerDurationIssue(config, params);
   if (nativeDurationIssue) return nativeDurationIssue;
@@ -1977,10 +2039,12 @@ function videoSubmissionWithoutTask(
   const refused = isDeterministicGaoruiModelError(details)
     || /no[_ ]+(?:available[_ ]+)?accounts?(?:[_ ]+available)?|insufficient[_ ](?:quota|balance|credits)|invalid[_ ](?:api[_ ]?key|request|parameter|argument)|unauthorized|authentication[_ ]error|permission[_ ]denied|content[_ ]policy[_ ]violation|\btask_failed\b|\brejected\b|无可用账号|余额不足|配额不足/iu.test(details);
   if ((resp.status >= 400 && resp.status < 500) || refused) {
+    const category = videoRejectionCategory(resp.status, details);
     return {
       taskId: "",
       status: "failed",
-      submissionRejection: videoRejectionCategory(resp.status,details),
+      submissionRejection: category,
+      refusalEvidence: videoRefusalEvidence(resp.status, details, category),
       error: `${provider}: ${(details || `上游拒绝提交（HTTP ${resp.status}）`).slice(0, 300)}`,
       submissionReceipt,
     };
@@ -2234,9 +2298,11 @@ async function generateGaoruiVideo(config: VideoModelConfig, params: VideoGenera
   const modelName = config.model_name || "grok-imagine-1.0-video";
   const createContract = gaoruiVideoCreateContractAdmission({ ...config, model_name: modelName });
   if (!createContract.ready) throw new Error(`${createContract.code}: ${createContract.message}`);
-  if (isGaoruiH3NativeModel(modelName) || isGaoruiGrokNativeModel(modelName) || modelName === "omni_flash-1.2") {
+  const muse = isGaoruiMuse(config);
+  if (muse || isGaoruiH3NativeModel(modelName) || isGaoruiGrokNativeModel(modelName) || modelName === "omni_flash-1.2") {
     const h3 = isGaoruiH3NativeModel(modelName);
-    const body = modelName === "omni_flash-1.2" ? gaoruiOmniBody(config, params)
+    const body = muse ? gaoruiMuseBody(config, params, true)
+      : modelName === "omni_flash-1.2" ? gaoruiOmniBody(config, params)
       : h3 ? gaoruiH3NativeBody(config, params) : gaoruiGrokNativeBody({ ...config, model_name: modelName }, params);
     const acknowledgement = await videoSubmitOnce(submitUrl, {
       method: "POST",
@@ -2247,7 +2313,7 @@ async function generateGaoruiVideo(config: VideoModelConfig, params: VideoGenera
     const { resp, data } = acknowledgement;
     const locationId = resp.headers.get("Location")?.match(/\/videos\/([^/?#]+)/)?.[1];
     const taskId = videoSubmissionTaskId(data.task_id, data.id, locationId);
-    if (!taskId) return videoSubmissionWithoutTask(resp, data, h3 ? "高瑞 H3 提交" : modelName === "omni_flash-1.2" ? "高瑞 Omni 提交" : "高瑞 Grok 提交");
+    if (!taskId) return videoSubmissionWithoutTask(resp, data, muse ? "高瑞 Muse 提交" : h3 ? "高瑞 H3 提交" : modelName === "omni_flash-1.2" ? "高瑞 Omni 提交" : "高瑞 Grok 提交");
     const terminal = resp.ok && gaoruiTerminalFailure(taskId, data);
     if (terminal) return terminal;
     const status = safeStr(data.status, "processing").toLowerCase(), progress = safeNum(data.progress, 0);
@@ -4700,6 +4766,7 @@ async function submitVideoTaskWithProtocol(config: VideoModelConfig, params: Vid
   // 则把参考图提升为真正的图片输入，避免部分协议忽略 referenceImageUrl 导致上游实际拿不到图。
   if (config.protocol_type !== "secure_skill_seedance_video" && config.protocol_type !== "toapis_video"
     && config.protocol_type !== "secure_skill_doubao_seedance" && !isSecureSkillWan3Dashscope(config) && !isSecureSkillH3Reference(config)
+    && !isGaoruiMuse(config)
     && !(config.protocol_type === "gaorui_video" && (isGaoruiSeedanceNativeModel(config.model_name) || isGaoruiH3NativeModel(config.model_name) || isGaoruiGrokNativeModel(config.model_name)))
     && !normalizedParams.imageUrl && normalizedParams.referenceImageUrl && config.supports_image_input) {
     normalizedParams = {

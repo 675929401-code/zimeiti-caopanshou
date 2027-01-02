@@ -1,16 +1,11 @@
+import { readCurrentBuild, releaseHash, safeDeployCommitSha } from "@/lib/server/runtime-build";
 import { NextResponse } from "next/server";
-import { readFileSync, existsSync, statSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import { join } from "path";
 
 // 开发环境下缓存版本号，避免每次请求返回不同的值导致 VersionChecker 反复刷新页面
 let devVersionCache: string | null = null;
 let devHashCache: string | null = null;
-
-function safeDeployCommitSha(value: unknown) {
-  if (typeof value !== "string") return null;
-  const normalized = value.trim().toLowerCase();
-  return /^[0-9a-f]{7,64}$/u.test(normalized) ? normalized : null;
-}
 
 function safeReleaseId(value: unknown) {
   if (typeof value !== "string") return null;
@@ -35,37 +30,6 @@ function readReleaseMetadata(fileData?: { deployCommitSha?: unknown; releaseId?:
     ...(releaseId ? { releaseId } : {}),
     ...(buildOutputDigest ? { buildOutputDigest } : {}),
   };
-}
-
-function runtimeBuildDirectory() {
-  const isolatedDirectory = process.env.LOCAL_ACCEPTANCE_PREVIEW === "true"
-    ? process.env.LOCAL_VALIDATION_DIST_DIR?.trim()
-    : "";
-  const allowedIsolatedDirectories = new Set([
-    ".next-local-acceptance",
-    ".next-local-acceptance-next",
-  ]);
-  if (
-    isolatedDirectory
-    && allowedIsolatedDirectories.has(isolatedDirectory)
-    && existsSync(join(process.cwd(), isolatedDirectory, "BUILD_ID"))
-  ) {
-    return isolatedDirectory;
-  }
-  return ".next";
-}
-
-function readCurrentBuild() {
-  try {
-    const buildIdPath = join(process.cwd(), runtimeBuildDirectory(), "BUILD_ID");
-    if (!existsSync(buildIdPath)) return { id: "", builtAt: null as Date | null };
-    return {
-      id: readFileSync(buildIdPath, "utf-8").trim(),
-      builtAt: statSync(buildIdPath).mtime,
-    };
-  } catch {
-    return { id: "", builtAt: null as Date | null };
-  }
 }
 
 function formatDeployTime(value: Date) {
@@ -98,9 +62,7 @@ export async function GET() {
       if (buildId) {
         return NextResponse.json({
           version: buildId,
-          hash: environmentReleaseMetadata.deployCommitSha
-            ? `${buildId}:${environmentReleaseMetadata.deployCommitSha}`
-            : buildId,
+          hash: releaseHash(buildId, environmentReleaseMetadata.deployCommitSha ?? null, null),
           buildId,
           ...environmentReleaseMetadata,
           timestamp: new Date().toISOString(),
@@ -144,11 +106,7 @@ export async function GET() {
     delete compatibleData.deployCommitSha;
     delete compatibleData.releaseId;
     const releaseMetadata = readReleaseMetadata(data);
-    const declaredHash = typeof data.hash === "string" && data.hash.trim()
-      ? data.hash.trim()
-      : "unknown";
-    const releaseIdentity = releaseMetadata.deployCommitSha || declaredHash;
-    const runtimeHash = buildId ? `${buildId}:${releaseIdentity}` : releaseIdentity;
+    const runtimeHash = releaseHash(buildId, releaseMetadata.deployCommitSha ?? null, data.hash);
     // 始终注入 env 字段，确保 VersionChecker 能正确识别开发环境
     // 如果缺少 hash 字段，使用 "unknown" 避免前端判断异常
     return NextResponse.json({

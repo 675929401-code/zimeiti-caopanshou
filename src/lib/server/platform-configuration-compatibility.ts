@@ -213,9 +213,16 @@ async function legacyRows(table: LegacyModelTable): Promise<Row[]> {
   return ((result.data || []) as Row[]).filter(row => !String(row.id).startsWith("ad17cafe-"));
 }
 
-async function bootstrapModelPoolSnapshot(): Promise<ModelPoolSnapshot> {
+async function bootstrapModelPoolSnapshot(activeOnly = true): Promise<ModelPoolSnapshot> {
   const tables: readonly LegacyModelTable[] = MODEL_POOL_BOOTSTRAP_TABLES;
-  const rows = await Promise.all(tables.map(async (table) => (await legacyRows(table)).map((row) => entryFromLegacyRow(table, row))));
+  // An empty catalogue can be rebuilt only from live models. Historical and
+  // private test rows must never populate a new catalogue. For an existing
+  // release the caller joins by membership and preserves its activation gates.
+  const rows = await Promise.all(tables.map(async (table) => (await legacyRows(table))
+    .filter(row => !activeOnly || (row.is_active === true && row.is_hidden !== true
+      && isCurrentResourceModel(row) && !isPermanentlyRetiredModel(row)
+      && record(record(row.api_protocol_config).__model_activation_gate).state !== "pending"))
+    .map((row) => entryFromLegacyRow(table, row))));
   return normalizeModelPoolSnapshot({ schema: "model-pool-config/v1", models: rows.flat() });
 }
 
@@ -234,7 +241,7 @@ function legacyIdentity(entry: ModelPoolEntry): string {
 async function currentModelPoolWithLiveBindings(): Promise<ModelPoolSnapshot> {
   const current = await readCurrentPlatformConfiguration("model-pool");
   if (!current) return bootstrapModelPoolSnapshot();
-  const live = await bootstrapModelPoolSnapshot();
+  const live = await bootstrapModelPoolSnapshot(false);
   const liveByIdentity = new Map(live.models.map((entry) => [legacyIdentity(entry), entry]));
   return normalizeModelPoolSnapshot({
     schema: "model-pool-config/v1",
@@ -421,6 +428,7 @@ function mergePublishedImageEdit(published: ModelPoolEntry, physical: ModelPoolE
 
 export async function stageLegacyModelPoolUpsert(input: {
   actorId: string;
+  credentialOnly?: boolean;
   restore?: { updatedAt: string };
   requestId: string;
   requestPayload: Row;
@@ -472,6 +480,26 @@ export async function stageLegacyModelPoolUpsert(input: {
   const scopedBase = mediaUpsert || textUpsert ? await readCurrentPlatformConfiguration("model-pool") : null;
   if (mediaUpsert && !scopedBase) throw new PlatformConfigurationError("MODEL_POOL_CURRENT_RELEASE_REQUIRED", "图片和视频变更需要已发布的模型池基础版本");
   const previous = scopedBase?.snapshot.models.find((model) => model.kind === entry.kind && model.id === entry.id);
+  if (input.credentialOnly) {
+    if (!textUpsert || input.restore || !scopedBase || previous?.catalogState !== "enabled"
+        || credentialChanges.length !== 1 || Object.keys(input.values).length !== 1
+        || !Object.hasOwn(input.values, "api_key") || input.requestPayload.method !== "PUT"
+        || originalTargetId !== legacyId || existing.is_active !== true || existing.is_hidden !== false
+        || existing.user_access !== "available" || existing.token_billing_enabled !== true
+        || !isCurrentResourceModel(existing) || isPermanentlyRetiredModel(existing)
+        || previous.credentialRef !== credentialRef(input.table, legacyId)
+        || previous.configuration.legacyTable !== input.table || previous.configuration.legacyId !== legacyId
+        || previous.endpoint !== entry.endpoint || previous.provider !== entry.provider
+        || previous.modelName !== entry.modelName || previous.protocol !== entry.protocol
+        || stableConfigurationJson(previous.pricing) !== stableConfigurationJson(entry.pricing)
+        || previous.configuration.maxContextTokens !== entry.configuration.maxContextTokens
+        || previous.configuration.billingMode !== entry.configuration.billingMode) {
+      throw new PlatformConfigurationError("TEXT_CREDENTIAL_BASE_CHANGED", "当前对话模型与已发布的配置不一致，请核对后重新预览。");
+    }
+    // The private binding is staged separately. Do not re-serialize the physical
+    // row, which could rewrite legacy defaults, protocol metadata or the billing mode.
+    entry = previous;
+  }
   if (input.restore) {
     const blocked = (reason: string) => new PlatformConfigurationError("PLATFORM_CONFIGURATION_RESTORE_BLOCKED", reason);
     const hiddenChat = input.table === "llm_models" && existing.user_access === "hidden";
@@ -521,7 +549,8 @@ export async function stageLegacyModelPoolUpsert(input: {
     delete entry.credentialRef;
     if (previous?.credentialRef) entry.credentialRef = previous.credentialRef;
   }
-  const snapshot = applyModelPoolCompatibilityMutation(scopedBase ? scopedBase.snapshot : await currentModelPoolWithLiveBindings(), { action: "upsert", entry });
+  const snapshot = input.credentialOnly && scopedBase ? scopedBase.snapshot
+    : applyModelPoolCompatibilityMutation(scopedBase ? scopedBase.snapshot : await currentModelPoolWithLiveBindings(), { action: "upsert", entry });
   const release = await stagePlatformModelCandidateWithCredentials({ actorId: input.actorId, requestId: input.requestId, requestPayload: input.requestPayload, snapshot, credentialChanges, changeNote: input.changeNote,
     ...(scopedBase ? { expectedBase: { releaseId: string(scopedBase.release.id), snapshotSha256: string(scopedBase.release.snapshot_sha256) } } : {}),
     ...(input.table === "video_models" ? { operation: "video-upsert-only" as const } : {}),

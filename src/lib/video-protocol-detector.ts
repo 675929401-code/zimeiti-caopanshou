@@ -192,6 +192,17 @@ const PROTOCOL_REGISTRY: ProtocolDef[] = [
 export type ModelCatalogReader = (url: string, apiKey: string) => Promise<unknown>;
 const readCatalog: ModelCatalogReader = readVideoModelCatalog;
 
+// LC and 算力橙 share the New API adapter, but use different task paths.
+// Only the confirmed LC routes can use its model-directory check.
+const LC_VIDEO_IDS = new Set([
+  "seedance-2-0-mini-480p-i2v", "seedance-2-0-mini-720p-i2v", "seedance-2-0-fast-720p-i2v",
+  "seedance-2-5-480p-i2v", "seedance-2-5-720p-i2v", "wan3.0-video-prime",
+]);
+const LC_VIDEO: ProtocolDef = {
+  id: "newapi_video", name: "LC · New API 视频", description: "POST /v1/videos 提交，GET /v1/videos/{id} 查询",
+  keywords: [], domains: ["n.lconai.com"], mode: "async", endpoint: "/v1/videos",
+};
+
 export async function autoDetectVideoProtocol(req: DetectRequest, reader: ModelCatalogReader = readCatalog): Promise<DetectResult> {
   const error = modelEndpointError(req.apiEndpoint);
   const base: DetectResult = { success: false, protocolType: "", protocolName: "", modelName: req.modelName,
@@ -203,7 +214,10 @@ export async function autoDetectVideoProtocol(req: DetectRequest, reader: ModelC
   const host = url.hostname.toLowerCase();
   const model = req.modelName.toLowerCase();
   const domainMatches = (domain: string) => domain.includes(".") && (host === domain || host.endsWith(`.${domain}`));
-  const protocol = (jimengTier(req.apiEndpoint, req.modelName) ? PROTOCOL_REGISTRY.find(p => p.id === "newapi_video") : undefined)
+  const lcVideo = url.origin === "https://n.lconai.com" && ["/", "/v1", "/v1/"].includes(url.pathname)
+    && LC_VIDEO_IDS.has(req.modelName);
+  const protocol = (lcVideo ? LC_VIDEO : undefined)
+    || (jimengTier(req.apiEndpoint, req.modelName) ? PROTOCOL_REGISTRY.find(p => p.id === "newapi_video") : undefined)
     || (host === "token.secure-skill.com" && isSecureSkillNativeVideoModel(req.modelName)
     ? PROTOCOL_REGISTRY.find(p => p.id === "secure_skill_video") : undefined)
     || PROTOCOL_REGISTRY.find(p => p.domains.some(domainMatches) && p.keywords.some(k => model.includes(k)))

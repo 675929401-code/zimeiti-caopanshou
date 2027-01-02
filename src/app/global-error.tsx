@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { isChunkLoadError } from "@/lib/chunk-load-error";
 import { reportClientRenderError } from "@/lib/client-error-telemetry";
 
 /**
@@ -15,27 +16,14 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const [faultId, setFaultId] = useState<string | null>(null);
   const digest = error.digest;
-  const message = error.message;
+  const needsUpdate = isChunkLoadError(error);
 
   useEffect(() => {
     console.error("[GlobalError] 根布局渲染异常");
-    reportClientRenderError(digest);
-
-    // Chunk加载失败 → 自动强制刷新（部署新版本后浏览器缓存旧runtime导致）
-    const isChunkError = /Loading chunk|ChunkLoadError|loading CSS chunk/i.test(message);
-    if (isChunkError) {
-      try {
-        // 标记已刷新，避免死循环；受限存储环境失败时保留错误页。
-        if (!sessionStorage.getItem("__chunk_reloaded")) {
-          sessionStorage.setItem("__chunk_reloaded", "1");
-          window.location.reload();
-          return;
-        }
-      } catch {}
-    }
-
-  }, [digest, message]);
+    void reportClientRenderError(digest).then(setFaultId);
+  }, [digest]);
 
   return (
     <html lang="zh-CN">
@@ -65,16 +53,16 @@ export default function GlobalError({
             </svg>
           </div>
           <h2 style={{ fontSize: "1.25rem", fontWeight: 600, marginBottom: "0.5rem", color: "#111827" }}>
-            页面遇到了问题
+            {needsUpdate ? "页面资源暂时无法加载" : "页面遇到了问题"}
           </h2>
           <p style={{ color: "#6b7280", marginBottom: "1.5rem", maxWidth: "28rem" }}>
-            页面发生了意外错误，请尝试刷新。如果问题持续，请联系管理员。
+            {needsUpdate ? "请确认网络连接后，手动刷新以加载当前版本。" : "页面发生了意外错误，请尝试刷新。如果问题持续，请联系管理员。"}
           </p>
           <div style={{ fontSize: "0.75rem", color: "#9ca3af", marginBottom: "1rem", maxWidth: "28rem", wordBreak: "break-all" }}>
-            错误信息: {error.message || "未知错误"}
+            {faultId && <span style={{ userSelect: "all" }}>故障号 {faultId}</span>}
           </div>
           <button
-            onClick={reset}
+            onClick={needsUpdate ? () => window.location.reload() : reset}
             style={{
               padding: "0.5rem 1.5rem",
               fontSize: "0.875rem",
@@ -86,7 +74,7 @@ export default function GlobalError({
               cursor: "pointer",
             }}
           >
-            重试
+            {needsUpdate ? "刷新页面" : "重试"}
           </button>
         </div>
       </body>

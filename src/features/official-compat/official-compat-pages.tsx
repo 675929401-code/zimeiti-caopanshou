@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCreditBalance } from "@/lib/wallet-display";
 import { AppScopedLink as Link } from "@/components/app-scoped-link";
 import {
   ArrowRight,
@@ -320,7 +321,7 @@ export function RechargeCompatPage() {
         <h1>我的余额</h1>
       </header>
       <section className={styles.balanceStrip} aria-label="账户余额" aria-live="polite">
-        <div><span>当前积分</span><strong>{current ? current.credits.toLocaleString("zh-CN") : placeholder}</strong></div>
+        <div><span>当前积分</span><strong>{current ? formatCreditBalance(current.credits) : placeholder}</strong></div>
         <div><span>现金余额</span><strong>{current ? `¥${current.cashBalance.toFixed(2)}` : placeholder}</strong></div>
       </section>
       {token && user?.id && (

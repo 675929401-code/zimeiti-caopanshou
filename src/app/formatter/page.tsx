@@ -13,7 +13,7 @@ import { resolveWorkbenchIdentity, workbenchUserStorageKey } from "@/lib/workben
 import { useToolboxHost } from "@/components/toolbox-context";
 import { prepareExtractSegmentDraft } from "@/lib/extract-segment-handoff";
 import { downloadToolText } from "@/lib/download-tool-text";
-import { RIDER_COPY, RIDER_EXAMPLE } from "@/lib/landing-example";
+import { getLandingExample } from "@/lib/landing-example";
 
 /* ───────── 排版规则 ───────── */
 const FIXED_FORMAT_RULES = {
@@ -166,15 +166,16 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
   useEffect(() => {
     if (!mainTools || toolboxHost?.activeTab !== "format" || !ownerUserId) return;
     const url = new URL(window.location.href);
-    if (url.searchParams.get("tab") !== "format" || url.searchParams.get("example") !== RIDER_EXAMPLE) return;
+    const example = getLandingExample(url.searchParams.get("example"));
+    if (url.searchParams.get("tab") !== "format" || !example) return;
     url.searchParams.delete("example");
     window.history.replaceState(window.history.state, "", url);
     if (inputText || outputText) {
       setFormatterNotice("已保留当前文案，未载入首页案例。");
       return;
     }
-    setInputText(RIDER_COPY);
-    setFormatterNotice("已带入「雨夜骑行」案例。你可以直接排版，也可以先改成自己的文案。");
+    setInputText(example.copy);
+    setFormatterNotice(`已带入「${example.title}」案例。你可以直接排版，也可以先改成自己的文案。`);
   }, [inputText, mainTools, outputText, ownerUserId, toolboxHost?.activeTab]);
 
   function sendToSegmenter() {

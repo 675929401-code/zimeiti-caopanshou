@@ -107,7 +107,50 @@ function verifyFormalSourceGateMutations(workflow) {
   return mutants.length;
 }
 
+function verifyCacheBoundaries(workflow) {
+  const steps = activeWorkflowSteps(workflow);
+  const pos = (name) => {
+    const i = steps.findIndex(s=>s.name===name);
+    assert.ok(i>=0, name);
+    return i;
+  };
+  const gate = pos('Check the packaged outputs before saving reusable inputs');
+  const init = pos('Select build cache policy after source and secret checks');
+  const install = pos('Install, verify, and audit source candidate');
+  const upload = pos('Upload exact output and pending-required bundle');
+  assert.ok(pos('Classify, diff-check, and scan the exact candidate range')<init && install<gate && gate<upload);
+  assert.equal(steps[init].fields.get('if'), "env.RELEASE_PHASE == 'candidate'");
+  assert.match(steps[init].script,/^node scripts\/release-ci-performance\.mjs start$/mu);
+  assert.equal(steps[gate].fields.get('if'), "env.RELEASE_PHASE == 'candidate'");
+  assert.equal(steps[gate].script, 'set -euo pipefail\n(cd "$RELEASE_CANDIDATE_PACKAGES" && sha256sum -c -- *.tar.gz.sha256)\nnode scripts/release-ci-performance.mjs mark package');
+  assert.equal(steps[upload].fields.get('if'), "env.RELEASE_PHASE == 'candidate' && env.CACHE_TRIAL == 'normal'");
+  const caches=steps.filter(s=>s.uses?.startsWith('actions/cache'));
+  assert.equal(caches.length,4);
+  for (const [i,step] of caches.entries()) {
+    const saving=i>=2, web=i%2===1;
+    const index=steps.indexOf(step);
+    assert.ok(saving ? gate<index && index<upload : init<index && index<install);
+    assert.equal(step.uses, 'actions/cache/'+(saving?'save':'restore')+'@caa296126883cff596d87d8935842f9db880ef25');
+    const guard=(saving?"success() && steps.performance.outputs.save":"steps.performance.outputs.restore")+
+      " == 'true' && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name != 'pull_request'";
+    assert.equal(step.fields.get('if'),guard+(saving?" && steps."+(web?'web':'deps')+"_restore.outputs.cache-hit != 'true'":""));
+    const expected=['          path: '+(web?'.next/cache/webpack':'${{ runner.temp }}/zmt-pnpm'),
+      '          key: ${{ steps.performance.outputs.'+(web?'webpackKey':'storeKey')+' }}'];
+    if (web && !saving) expected.push("          restore-keys: ${{ steps.performance.outputs.allowFallback == 'true' && steps.performance.outputs.webpackPrefix || '' }}");
+    assert.deepEqual(step.block.split('\n').filter(line=>/^          /u.test(line) && line.trim()),expected);
+  }
+}
+
 function verifyReleaseVnextWorkflowContract() {
+  verifyCacheBoundaries(ciWorkflow);
+  for (const [before,after] of [
+    ['path: .next/cache/webpack','path: .next'],
+    [' && github.ref_protected',''],
+    [" && env.CACHE_TRIAL == 'normal'",''],
+    ['sha256sum -c --','echo'],
+  ]) assert.throws(()=>verifyCacheBoundaries(ciWorkflow.replace(before,after)),assert.AssertionError);
+  const performance = spawnSync(process.execPath,['scripts/verify-release-ci-performance.mjs'],{cwd:root,encoding:'utf8'});
+  assert.equal(performance.status,0,performance.stderr);
   const formalSourceMutationChecks = verifyFormalSourceGateMutations(ciWorkflow);
   const sourceScripts = JSON.parse(read("package.json")).scripts;
   const deliveryCommands = [
@@ -141,6 +184,8 @@ function verifyReleaseVnextWorkflowContract() {
     }
   }
   const pinnedActions = {
+    'actions/cache/restore': 'caa296126883cff596d87d8935842f9db880ef25',
+    'actions/cache/save': 'caa296126883cff596d87d8935842f9db880ef25',
     'actions/checkout': '11d5960a326750d5838078e36cf38b85af677262',
     'actions/setup-node': '49933ea5288caeca8642d1e84afbd3f7d6820020',
     'actions/upload-artifact': 'ea165f8d65b6e75b540449e92b4886f43607fa02',

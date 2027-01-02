@@ -36,6 +36,7 @@ import { assertFreshLlmModelValidationEvidence, assertLlmEndpointCredentialRepla
 import { getSupabaseClient } from "@/storage/database/supabase-client";
 import { poolAssignments, poolVersion } from "@/lib/server/model-pool-impact";
 import { NextRequest, NextResponse } from "next/server";
+import { isTextCredentialRotation } from "@/lib/text-credential-rotation";
 import {
   authorizeAdminCapability,
   readAdminStepUpSnapshot,
@@ -396,7 +397,7 @@ function readOnlyModel(model: UnifiedModel) {
   };
 }
 
-function textTokenConfigurationError(fields: Record<string, unknown>): string | null {
+function textTokenConfigurationError(fields: Record<string, unknown>, rotatingCredential = false): string | null {
   for (const [key, label] of [
     ["input_cost_per_million", "输入成本"],
     ["output_cost_per_million", "输出成本"],
@@ -417,6 +418,8 @@ function textTokenConfigurationError(fields: Record<string, unknown>): string | 
     return "请核对协议配置、缓存写入成本、长上下文价格和取整单位。长上下文起始量须为正整数，成本须为非负数。";
   }
   const contextTokens = Number(fields.max_context_tokens);
+  // Existing zero is the legacy automatic limit. It is never accepted as a new value.
+  if (rotatingCredential && fields.max_context_tokens === 0) return null;
   if (!Number.isFinite(contextTokens) || contextTokens <= 0) {
     return "上下文长度必须是大于 0 的 Token 数";
   }
@@ -1207,7 +1210,8 @@ export async function PUT(req: NextRequest) {
         throw error;
       }
       assertAdminAutodlH3SelfhostBinding("text", fields);
-      const tokenConfigurationError = textTokenConfigurationError({ ...currentTextModel, ...fields });
+      const rotatingCredential = isTextCredentialRotation(body, currentTextModel, nextApiKey);
+      const tokenConfigurationError = textTokenConfigurationError({ ...currentTextModel, ...fields }, rotatingCredential);
       if (tokenConfigurationError) {
         return NextResponse.json({ error: tokenConfigurationError, code: "TEXT_TOKEN_CONFIGURATION_REQUIRED" }, { status: 400 });
       }
@@ -1223,7 +1227,17 @@ export async function PUT(req: NextRequest) {
         }
         throw error;
       }
-      // 鈹€鈹€鈹€ 鑷姩妫€娴嬫帹鐞嗘ā鍨嬪苟琛ュ叏鍙傛暟 鈹€鈹€鈹€
+      if (rotatingCredential) {
+        // Stage a private credential against the exact published model. The normal
+        // preview, admission and publish checks still run before it can become active.
+        const result = await stageLegacyModelPoolUpsert({
+          ...mutationRequest, actorId: admin.userId, table: "llm_models", id: String(id),
+          values: { api_key: nextApiKey }, credentialOnly: true,
+          changeNote: `仅轮换对话模型凭据 ${id}`,
+        });
+        return NextResponse.json({ success: true, staged: true, published: false, result }, { status: 202 });
+      }
+      // 根据新模型标识补齐默认运行参数。
       const modelName = (fields.model_name || fields.name || "").toLowerCase();
       const REASONING_PATTERNS = [
         /\bdeepseek-r\b/, /\bdeepseek-reasoner\b/, /\bdeepseek-v4-pro\b/, /\bdeepseek-v4-flash\b/,

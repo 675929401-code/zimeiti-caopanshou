@@ -145,15 +145,6 @@
 .commerce-root.cs-studio .ca-studio .ca-photo-stage:has(.ca-local-paint)>.ca-image-actions,
 .commerce-root.cs-studio .ca-studio .ca-photo-view:has(.ca-local-paint)>.ca-output-info{display:none}
 .commerce-root.cs-studio .ca-studio .ca-photo-stage:first-child:has(.ca-local-paint){margin-block-start:0}
-.commerce-root.cs-studio .ca-version-update {
-  position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:85;
-  display:flex;align-items:center;gap:16px;padding:9px 15px;
-  font-size:13px;line-height:20px;border-radius:12px;background:var(--cb-surface);color:var(--cb-ink);
-  border:1px solid var(--cb-line);box-shadow:0 5px 24px #0f152322;
-  & a {color:#1466cd;font-weight:600;}
-  & button {color:var(--cb-muted);}
-  & :is(button,a):hover {text-decoration:underline;}
-}
 .ca-zoom-dialog[data-image] {
   background:transparent;color:#fff;overflow:visible;box-shadow:none;border:0;
   padding:0;width:100vw;height:100dvh;max-width:none;max-height:none;

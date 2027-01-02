@@ -57,12 +57,14 @@ for (const panel of ["cami", "offline-payments", "member-revenue", "coze-import"
   assert.ok(source.includes('dynamic(() => import("./' + panel + '-tab")'), panel + " 应按需加载");
 }
 
-assert.equal(validTabs.length, 26, "当前后台必须登记 26 个 tab");
-assert.equal(new Set(validTabs).size, 26, "VALID_TABS 不能包含重复项");
+assert.equal(validTabs.length, 27, "当前后台必须登记 27 个 tab");
+assert.equal(new Set(validTabs).size, validTabs.length, "VALID_TABS 不能包含重复项");
 assert.equal(modules.length, 14, "当前桌面后台必须登记 14 个一级模块");
 assert.equal(new Set(modules.map((module) => module.root)).size, 14, "一级模块 root 不能重复");
-assert.equal(mappedTabs.length, 26, "14 个一级模块必须完整映射 26 个 tab");
-assert.equal(new Set(mappedTabs).size, 26, "一级模块之间不能重复映射 tab");
+assert.equal(mappedTabs.length, validTabs.length, "14 个一级模块必须完整映射所有 tab");
+assert.equal(new Set(mappedTabs).size, mappedTabs.length, "一级模块之间不能重复映射 tab");
+assert.ok(modules.find(module => module.root === "security")?.tabs.includes("incident-review"), "异常复盘应位于安全审计");
+assert.match(source, /activeTab === "incident-review" && token && <IncidentReview\b/u);
 assert.deepEqual(new Set(mappedTabs), new Set(validTabs), "一级模块映射必须与 VALID_TABS 完全一致");
 
 const expectedModules = [

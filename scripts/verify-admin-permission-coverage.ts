@@ -191,6 +191,20 @@ for (const file of routes) {
 }
 assert.deepEqual(unmapped, [], "all current admin routes must have an explicit policy instead of the fallback bucket");
 
+for (const [route, query, operation] of [
+  ["business-data", "", "business_data_read"],
+  ["business-data", "dataset=video-audit", "business_video_audit_read"],
+  ["management-report", "", "management_report_read"],
+] as const) {
+  const pathname = "/api/admin/" + route;
+  const rule = adminRequirementForRequest(pathname, "GET", new URLSearchParams(query));
+  assert.deepEqual(rule, { permission: "admin.accounts.manage", requireStepUp: true, operation });
+  assert.ok(ADMIN_OWNER_ONLY_PERMISSION_KEYS.some(key => key === rule.permission));
+  for (const verb of ["POST", "PATCH", "DELETE"]) {
+    assert.equal(adminRequirementForRequest(pathname, verb)?.operation, "unmapped_admin_api");
+  }
+}
+
 const skillMetadata = adminRequirementForRequest("/api/admin/skills", "GET", new URLSearchParams());
 assert.equal(skillMetadata?.permission, "agents.view");
 assert.equal(skillMetadata?.requireStepUp, false);

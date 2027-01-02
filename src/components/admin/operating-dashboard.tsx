@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { OperatingCards } from './operating-review/cards';
 import { CurrentModelSignals } from './current-model-signals';
 import { Activity, Banknote, CalendarDays, CircleDollarSign, Clapperboard, LockKeyhole, RefreshCw, UserRoundPlus, UsersRound } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -75,8 +77,8 @@ function StoryboardDelivery({ token }: { token: string }) {
   </section>;
 }
 
-export function OperatingDashboard({ token, openModelPool, deliveryAllowed, financeAllowed, unlocked, onUnlock, partnerScope, reportPage, portal=false }: {
-  openModelPool?: () => void; deliveryAllowed?: boolean; partnerScope?: string; portal?: boolean; reportPage?: "overview" | "analysis" | "daily";
+export function OperatingDashboard({ token, openModelPool, deliveryAllowed, cardsAllowed, modelsAllowed, financeAllowed, unlocked, onUnlock, partnerScope, reportPage, portal=false }: {
+  openModelPool?: () => void; deliveryAllowed?: boolean; cardsAllowed?: boolean; modelsAllowed?: boolean; partnerScope?: string; portal?: boolean; reportPage?: "overview" | "analysis" | "daily";
   token: string; financeAllowed: boolean; unlocked: boolean; onUnlock: () => void;
 }) {
   const [source,setSource] = useState('all');
@@ -133,6 +135,7 @@ export function OperatingDashboard({ token, openModelPool, deliveryAllowed, fina
         return <button key={label} type="button" aria-pressed={!custom && dates.start===range.start && dates.end===range.end}
           onClick={()=>{setCustom(false);apply(dates);}}>{label}</button>;
       })}<button type="button" aria-pressed={custom} onClick={()=>{setDraft(range);setInvalid('');setCustom(true);}}>自定义</button></div>
+        {partnerScope===undefined&&financeAllowed&&<Link className={styles.refresh} href="/integrations/feishu/operations">会员充值与成本毛利</Link>}
         <button type="button" className={styles.refresh} onClick={()=>refresh(v=>v+1)}><RefreshCw size={14}/>刷新</button>
       </div>
     </header>
@@ -140,14 +143,17 @@ export function OperatingDashboard({ token, openModelPool, deliveryAllowed, fina
       <label>开始日期 <input type="date" required value={draft.start} max={shanghaiToday()} onChange={e=>setDraft({...draft,start:e.target.value})}/></label>
       <label>结束日期 <input type="date" required value={draft.end} max={shanghaiToday()} onChange={e=>setDraft({...draft,end:e.target.value})}/></label>
       <button type="submit">应用日期</button>{invalid && <span role="alert">{invalid}</span>}</form>}
-    {deliveryAllowed && partnerScope === undefined && !portal && <StoryboardDelivery token={token} />}
-    {error ? <p role="alert" className={styles.message}>{error} <button onClick={()=>refresh(v=>v+1)}>重试</button></p> : !data || !m || !t ? <div role="status" className={styles.message}>正在读取运营数据…{management && <div className={styles.loadingMetrics} aria-hidden="true"><span/><span/><span/><span/></div>}</div> : <>
-      {(!reportPage || reportPage==="overview") && <><div className={styles.cards}>
+    {data && m && t && (!reportPage || reportPage==="overview") && <div className={styles.cards}>
         <Card title="会员总数" value={count(m.total)} unit="位学员" icon={UsersRound} tone="jade" detail={`正式 ${m.formal} · 试用 ${m.trial} · 未激活 ${m.inactive} · 已过期 ${m.expired}`}/>
         <Card title="新增会员" value={count(t.newMembers)} unit="人" icon={UserRoundPlus} tone="blue" daily={management ? data.days.map(day=>day.newMembers) : undefined} detail={`本期首次转正式 ${count(t.firstFormal)} 人`}/>
         <Card title="活跃会员" value={count(t.active)} unit="人" icon={Activity} tone="amber" daily={management ? data.days.map(day=>day.active) : undefined} detail={`区间去重 · 其中实际创作 ${count(t.creators)} 人`}/>
         <Card title="创作使用量" value={count(t.jobs)} unit="次" icon={Clapperboard} tone="purple" daily={management ? data.days.map(day=>day.jobs) : undefined} detail={`成功 ${count(t.delivered)} · 失败 ${count(t.failed)} · 进行中 ${count(t.running)}` + (t.cancelled?` · 取消 ${t.cancelled}`:'') + (t.unknown?` · 待核实 ${t.unknown}`:'')}/>
-      </div>
+      </div>}
+    {management && !portal && <OperatingCards key={[source,range.start,range.end,unlocked].join("|")} token={token} financeAllowed={financeAllowed}
+      unlocked={unlocked} onUnlock={onUnlock} logs={!!deliveryAllowed} cards={cardsAllowed} models={modelsAllowed} range={range} source={source} revision={revision}/>}
+    {deliveryAllowed && partnerScope === undefined && !portal && <StoryboardDelivery token={token} />}
+    {error ? <p role="alert" className={styles.message}>{error} <button onClick={()=>refresh(v=>v+1)}>重试</button></p> : !data || !m || !t ? <div role="status" className={styles.message}>正在读取运营数据…{management && <div className={styles.loadingMetrics} aria-hidden="true"><span/><span/><span/><span/></div>}</div> : <>
+      {(!reportPage || reportPage==="overview") && <>
       {management && <div className={styles.insights}>
         <div className={styles.signals}>
           <strong>区间转化</strong>

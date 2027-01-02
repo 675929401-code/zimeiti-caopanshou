@@ -1,5 +1,12 @@
 import path from "node:path";
 
+// A reviewed Git-only check can become a runtime input. Only its previous,
+// reviewed bytes may be replaced during the transition into the new manifest.
+export function reviewedPromotion(name, tracked, incoming, optional, config, digest) {
+  return tracked.has(name) && incoming.has(name) && optional.has(name)
+    && /^[a-f0-9]{64}$/u.test(digest) && config.reviewedSha256[name] === digest;
+}
+
 // New files ship by default. Only named, reviewed, local tools can stay on the
 // work disk. Even these must ship if any retained input depends on them.
 const manifest = "deploy/policies/local-development-files.v1.json";

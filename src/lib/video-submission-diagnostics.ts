@@ -16,6 +16,16 @@ const messages = {
 
 export type VideoRejection=keyof typeof messages;
 
+// Internal evidence only. Never persist upstream text, account names or prompts.
+export function videoRefusalEvidence(httpStatus: number, reason: string, category: VideoRejection) {
+  const text = reason.slice(0, 2400).toLowerCase().replace(/[_-]+/gu, " ");
+  const quotaScope = category !== "QUOTA" ? "not_applicable"
+    : /(?:token|key) (?:remaining )?quota|令牌额度|密钥额度/u.test(text) ? "provider_token"
+    : /user quota is not enough|insufficient user quota|用户额度不足/u.test(text) ? "provider_user"
+    : "unspecified";
+  return { httpStatus, category, quotaScope } as const;
+}
+
 const balanceReason = /insufficient (?:user )?(?:quota|balance|credits)|quota exhausted|(?:user )?(?:quota|balance|credits) (?:is |are )?not enough|余额不足|额度不足|配额不足|预扣费额度失败/u;
 
 // Call only after the provider task ID, model and failed terminal state are verified.

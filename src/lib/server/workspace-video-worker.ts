@@ -149,6 +149,11 @@ async function dispatch(job: Job, task: Awaited<ReturnType<typeof loadTask>>, su
     }
     if (result.status === "failed") {
       const failure = classifyVideoProviderError(result.error, config.name);
+      if (result.refusalEvidence) {
+        console.error("[Video/ProviderDiagnostic] queue submission refused", {
+          taskId: job.task_id, modelId: config.id, code: failure.code, refusal: result.refusalEvidence,
+        });
+      }
       if (failure.code === "CHANNEL_RATE_LIMITED") await slot.cooldown?.();
       const reason = { ...identity, errorCode: failure.code, errorMessage: failure.publicMessage };
       if (providerTaskId) await finalizeVideoGenerationFailure({ ...reason, providerTaskId });

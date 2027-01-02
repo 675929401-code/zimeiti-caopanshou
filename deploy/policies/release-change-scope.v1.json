@@ -61,6 +61,41 @@
     ],
     "routeRules": [
       {
+        "id": "site-error-boundaries",
+        "patterns": [
+          "^src/app/(?:error|global-error)\\.tsx$"
+        ],
+        "routes": [
+          "/",
+          "/admin",
+          "/storyboard-workbench",
+          "/video",
+          "/commerce"
+        ]
+      },
+      {
+        "id": "feishu-bridge-entry-and-settings",
+        "patterns": [
+          "^src/app/integrations/feishu/release-handoff\\.json$",
+          "^src/config/feishu-bridge\\.json$"
+        ],
+        "routes": [
+          "/integrations/feishu",
+          "/admin"
+        ]
+      },
+      {
+        "id": "feishu-operations-workspace",
+        "patterns": [
+          "^src/app/integrations/feishu/operations/(?:(?:page|records|wallet)\\.tsx|workspace\\.module\\.css|release-handoff\\.json)$"
+        ],
+        "routes": [
+          "/integrations/feishu/operations",
+          "/integrations/feishu",
+          "/admin"
+        ]
+      },
+      {
         "id": "primary-workspace-navigation",
         "patterns": [
           "^src/components/(?:agent-marketplace|route-provider-boundary|sub-page-header)\\.tsx$",

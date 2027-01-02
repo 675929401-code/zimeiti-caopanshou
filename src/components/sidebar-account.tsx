@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCreditBalance } from "@/lib/wallet-display";
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronRight, ChevronUp, Gift, Heart, LayoutDashboard, LogOut, MessageSquare, Shield } from "lucide-react";
@@ -40,7 +41,7 @@ function SidebarBalance({ expanded, descriptionId }: { expanded: boolean; descri
 
   const wallet = snapshot && snapshot.wallet.userId === id && snapshot.token === token ? snapshot.wallet : null;
   const cash = wallet ? "¥" + wallet.cashBalance.toFixed(2) : "—";
-  const points = wallet ? wallet.credits.toLocaleString("zh-CN") : "—";
+  const points = wallet ? formatCreditBalance(wallet.credits) : "—";
   const description = wallet ? "现金余额 " + cash + (expanded ? "，积分 " + points : "") : "暂未获取余额";
   return <span className="sq-wallet" id={descriptionId} title={description} aria-label={description} role="group">
     {expanded ? <>

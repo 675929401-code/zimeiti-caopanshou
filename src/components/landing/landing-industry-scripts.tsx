@@ -1,132 +1,394 @@
-import Image from "next/image";
-import { Check, Copy, Video } from "lucide-react";
-import { useState } from "react";
-import commutePhoto from "@/assets/landing/editorial/case-commute.webp";
-import kidsPhoto from "@/assets/landing/editorial/case-kids.webp";
-import deskPhoto from "@/assets/landing/editorial/case-desk.webp";
-import teaPhoto from "@/assets/landing/editorial/case-sparkling-tea.webp";
+"use client";
 
-const examples = [
-  {
-    id: "tea",
-    aim: "用气泡、声音和光线，拍出冰饮的清凉感。",
-    industry: "饮品广告",
-    title: "怎么把一杯橙茶拍得清爽？",
-    photo: teaPhoto,
-    photoAlt: "午后阳光穿过冰橙茶，杯中气泡沿着橙片向上升",
-    caption: "逆光近景 · 让光穿过橙片和气泡",
-    beats: [
-      { label: "开场", line: "想知道夏天是什么声音吗？听。", shot: "贴近杯口，录下冰块落进玻璃杯的声音。" },
-      { label: "讲解", line: "一片鲜橙，半杯冷泡茶。苏打水沿杯壁慢慢倒，气泡就顺着橙片冒上来。", shot: "逆光拍橙片，镜头跟着气泡慢慢上移。" },
-      { label: "结尾", line: "趁冰还没化，来一口夏天。", shot: "拉远到窗边的整杯橙茶，留一秒环境声。" },
-    ],
-  },
-  {
-    id: "commute",
-    aim: "用全身和腰线两个画面，讲清楚一套通勤穿搭的比例。",
-    industry: "通勤穿搭",
-    title: "短外套配高腰裤，通勤怎么穿？",
-    photo: commutePhoto,
-    photoAlt: "穿酒红短外套和高腰西裤的女性拎着通勤包走在浅色石材廊道里",
-    caption: "全身参考 · 让衣摆、裤腰和鞋子同时入镜",
-    beats: [
-      { label: "开场", line: "通勤想穿得利落，试试短外套配高腰裤。", shot: "正面全身定机位，从肩线拍到鞋。" },
-      { label: "讲解", line: "把针织内搭收进裤腰，让外套下摆靠近腰线。米白和灰色打底，用一件酒红外套提点颜色。", shot: "切到腰部，拍内搭收进裤腰，再给外套材质一个近景。" },
-      { label: "结尾", line: "最后拎上一个简单的包，走两步看看裤脚和鞋子搭不搭。", shot: "跟拍两三步，留一个能看清鞋和裤长的全身镜头。" },
-    ],
-  },
-  {
-    id: "kids",
-    aim: "让家长看到衣服穿起来能不能跑跳、外层好不好脱。",
-    industry: "儿童穿搭",
-    title: "去公园玩，孩子怎么穿？",
-    photo: kidsPhoto,
-    photoAlt: "小朋友穿浅绿外套和牛仔背带裤，在公园小路上迈过一根树枝",
-    caption: "户外参考 · 用迈步动作展示穿搭",
-    beats: [
-      { label: "开场", line: "周末去公园，先按孩子会怎么玩来搭衣服。", shot: "从低一点的机位拍小朋友迈步进画。" },
-      { label: "讲解", line: "棉 T 恤打底，配稍微宽松一点的背带裤，再带一件轻外套。跑热了能脱，坐下和抬腿都方便。", shot: "拍外套敞开时的内搭，再从侧面拍一次抬腿。" },
-      { label: "结尾", line: "出发前让孩子自己走几步、蹲一下，舒服了再出门。", shot: "用一个全身镜头拍走路和蹲下的动作。" },
-    ],
-  },
-  {
-    id: "desk",
-    aim: "用同一机位比较前后，讲清楚桌面空间是怎么省出来的。",
-    industry: "桌面改造",
-    title: "小桌面，怎么腾出写字区？",
-    photo: deskPhoto,
-    photoAlt: "木桌左侧留出写字空间，右侧放笔记本支架，一只手把线贴向桌沿",
-    caption: "俯拍参考 · 写字区留白，电线沿桌边走",
-    beats: [
-      { label: "开场", line: "小桌子总是挤，先看看中间是不是被电脑和线占满了。", shot: "固定俯拍机位，先录下改造前的桌面。" },
-      { label: "讲解", line: "电脑抬高一点，台灯和笔移到手不常用的一侧。电线顺着桌沿固定，中间就能摊开本子。", shot: "给支架和理线夹各一个近景，再回到俯拍。" },
-      { label: "结尾", line: "把本子放上去试写一行。手肘放得下，这块空间才真的好用。", shot: "同机位拍改造后，对比手肘和本子的位置。" },
-    ],
-  },
-] as const;
+import { ArrowDown, ArrowRight, Check, Copy, Expand, Film, Pause, Play, Volume2, VolumeX, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { landingStories, type LandingStoryId } from "@/lib/landing-example";
+import { caseRoot, commerceCases, storyboards, type Beat } from "./landing-cases";
+import s from "./landing-cases.module.css";
 
-export function LandingIndustryScripts() {
-  const [selected, setSelected] = useState(0);
-  const [copyResult, setCopyResult] = useState<{ id: string; success: boolean }>();
-  const example = examples[selected];
+type PreviewImage = { src: string; title: string; note?: string };
 
-  async function copyScript() {
-    try {
-      await navigator.clipboard.writeText(example.beats.map(beat => beat.line).join("\n\n"));
-      setCopyResult({ id: example.id, success: true });
-    } catch {
-      setCopyResult({ id: example.id, success: false });
+function ImagePreview({ image, close }: { image: PreviewImage; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    const home = node.closest<HTMLElement>(".lf-home");
+    const previous = home?.style.overflowY;
+    if (home) home.style.overflowY = "hidden";
+    return () => {
+      if (home) home.style.overflowY = previous ?? "";
+      node.close();
+    };
+  }, []);
+
+  return (
+    <dialog className={s.dialog} ref={dialog} aria-label={image.title} onCancel={close}
+      onClick={event => { if (event.target === event.currentTarget) close(); }}>
+      <div>
+        <div className={s.meta}>{image.title}
+          <button type="button" className={s.action} onClick={close}>关闭 <X size={18} /></button>
+        </div>
+        <img src={image.src} alt={image.title} />
+        {image.note && <div className={s.note}>{image.note}</div>}
+      </div>
+    </dialog>
+  );
+}
+
+type PreviewOptions = { animate: boolean; suspended: boolean };
+const defaultVolume = 0.35;
+
+// Each case has a keyed player. Never carry audio consent or a pending seek to a different clip.
+function useCasePlayer(beats: readonly Beat[], { animate, suspended }: PreviewOptions, cuts?: readonly number[]) {
+  const video = useRef<HTMLVideoElement>(null);
+  const pausedByUser = useRef(false);
+  const [playing, setPlaying] = useState(false);
+  const [muted, setMuted] = useState(true);
+  const pending = useRef<number | null>(null);
+  const [active, setActive] = useState(-1);
+  const [error, setError] = useState(false);
+  const [image, setImage] = useState<PreviewImage | null>(null);
+  const product = !cuts;
+  const label = product ? "带货原片" : "宠物动画";
+  const blocked = !!image || suspended;
+
+  useLayoutEffect(() => {
+    const player = video.current;
+    if (player && product) player.volume = defaultVolume;
+  }, [product, error]);
+
+  useEffect(() => {
+    const player = video.current;
+    if (!player || error) return;
+    let visible = false;
+    function syncPlayback() {
+      if (!player) return;
+      if (!visible || blocked || document.hidden || player.closest(".lf-home")?.querySelector("dialog[open]")) {
+        player.pause();
+        player.muted = true;
+      } else if (animate && player.paused && !pausedByUser.current) {
+        // Re-entering the section must never produce sound without a fresh click.
+        player.muted = true;
+        void player.play().catch(() => {});
+      }
+    }
+    // Two thresholds prevent start/stop chatter near the viewport boundary.
+    const observer = new IntersectionObserver(([entry]) => {
+      const inView = entry.isIntersecting && entry.intersectionRatio >= (visible ? .3 : .55);
+      if (inView === visible) return;
+      visible = inView;
+      syncPlayback();
+    }, { threshold: [.3, .55] });
+    observer.observe(player);
+    document.addEventListener("visibilitychange", syncPlayback);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", syncPlayback);
+      player.pause();
+      player.muted = true;
+    };
+  }, [error, animate, blocked]);
+
+  function syncShot(node: HTMLVideoElement) {
+    if (pending.current !== null) return;
+    const time = node.currentTime;
+    if (!cuts) {
+      setActive(beats.findIndex(([point]) => Math.abs(point - time) < 0.47));
+      return;
+    }
+    // Follow the actual edit points, even on seeks, stalls and loop wraparound.
+    setActive(cuts.reduce((last, start, i) => time >= start ? i : last, 0));
+  }
+
+  function seek(index: number) {
+    const node = video.current;
+    if (!node || error) return;
+    setActive(index);
+    const time = beats[index][0];
+    if (node.readyState >= 1) {
+      node.currentTime = time;
+    } else {
+      pending.current = time;
+      node.preload = "auto";
+      if (node.networkState !== node.NETWORK_LOADING) node.load();
     }
   }
 
-  const copied = copyResult?.id === example.id && copyResult.success;
-  const copyFailed = copyResult?.id === example.id && !copyResult.success;
+  function player(id: string, title: string, poster: string) {
+    const base = caseRoot + "/" + id;
+    const url = base + (product ? ".mp4" : "-silent.mp4");
+    return error
+      ? <button type="button" className={s.retry} onClick={() => { pending.current = null; setMuted(true); setError(false); }}>视频加载失败，点击重试</button>
+      : <video muted={muted} loop={animate} playsInline disablePictureInPicture controlsList="nofullscreen noremoteplayback" ref={video} preload="none" aria-label={title + "视频"}
+          src={url} poster={caseRoot + "/" + poster + ".webp"}
+          onError={() => { setPlaying(false); setError(true); }}
+          onVolumeChange={({ currentTarget }) => setMuted(currentTarget.muted || currentTarget.volume === 0)}
+          onLoadedMetadata={({ currentTarget }) => {
+            if (pending.current !== null) {
+              currentTarget.currentTime = pending.current;
+              pending.current = null;
+            }
+            syncShot(currentTarget);
+          }}
+          onPause={() => setPlaying(false)}
+          onPlay={({ currentTarget }) => {
+            setPlaying(true);
+            currentTarget.closest(".lf-home")?.querySelectorAll("video").forEach(other => {
+              if (other !== currentTarget) other.pause();
+            });
+            syncShot(currentTarget);
+          }}
+          onSeeked={({ currentTarget }) => syncShot(currentTarget)}
+          onTimeUpdate={({ currentTarget }) => syncShot(currentTarget)} />;
+  }
 
+  function enlarge(item: PreviewImage) {
+    video.current?.pause();
+    setImage(item);
+  }
+
+  function toggleAudio() {
+    const node = video.current;
+    if (!node) return;
+    const enable = node.muted || !node.volume;
+    if (!node.volume) node.volume = defaultVolume;
+    node.muted = !enable;
+    if (enable && node.paused) {
+      pausedByUser.current = false;
+      void node.play().catch(() => { node.muted = true; });
+    }
+  }
+
+  function togglePlay() {
+    const node = video.current;
+    if (!node) return;
+    pausedByUser.current = !node.paused;
+    if (node.paused) void node.play().catch(() => {});
+    else node.pause();
+  }
+
+  const playLabel = (playing ? "暂停" : "播放") + label;
+  const tools = !error && (product ? (
+    <>
+      <button type="button" className={s.inlinePlayback} aria-label={playLabel} onClick={togglePlay}>
+        {!playing && <Play size={22} fill="currentColor" aria-hidden="true" />}
+      </button>
+      <button type="button" className={s.sound} aria-label={(muted ? "开启" : "关闭") + "原片声音"} onClick={toggleAudio}>
+        {muted ? <VolumeX size={19} aria-hidden="true" /> : <Volume2 size={19} aria-hidden="true" />}
+      </button>
+    </>
+  ) : (
+    <div className={s.storyTools}>
+      <button type="button" aria-label={playLabel} onClick={togglePlay}>
+        {playing ? <Pause size={16} /> : <Play size={16} />}
+        {playing ? "暂停" : "播放"}
+      </button>
+    </div>
+  ));
+  const modal = image && <ImagePreview image={image} close={() => setImage(null)} />;
+  return { active, seek, player, enlarge, tools, modal };
+}
+
+function Heading({ label, title, id, children }: {
+  label: string; title: ReactNode; id: string; children: ReactNode;
+}) {
   return (
-    <section className="lf-panel lf-cases" id="swh-industry-scripts" data-swh-panel aria-labelledby="swh-industry-title">
-      <div className="lf-wrap" id="swh-value">
-        <div className="lf-case-head">
-          <div>
-            <p className="lf-label"><i aria-hidden="true" />脚本案例</p>
-            <h2 id="swh-industry-title">每一句，都有镜头</h2>
-          </div>
-          <div className="lf-options" role="group" aria-label="选择案例行业">
-            {examples.map(({ id, industry }, index) => (
-              <button type="button" key={id} aria-pressed={selected === index}
-                onClick={() => { setSelected(index); setCopyResult(undefined); }}>{industry}</button>
-            ))}
-          </div>
-        </div>
-        <div className="lf-split">
-          <figure>
-            <Image key={example.id} src={example.photo} alt={example.photoAlt}
-              sizes="(max-width: 760px) 92vw, (max-width: 1600px) 42vw, 710px" />
-            <figcaption>{example.caption}</figcaption>
-          </figure>
-          <article aria-labelledby="swh-industry-draft-title">
-            <h3 id="swh-industry-draft-title">{example.title}</h3>
-            <p>{example.aim}</p>
-            <ol className="lf-case-beats" aria-label="口播与对应镜头">
-              {example.beats.map(beat => (
-                <li key={beat.label}>
-                  <span>{beat.label}</span>
-                  <div>
-                    <p>{beat.line}</p>
-                    <p className="lf-case-direction"><Video size={15} aria-hidden="true" /><span>{beat.shot}</span></p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-            <button type="button" className="lf-link" onClick={copyScript}>
-              {copied ? <Check size={16} /> : <Copy size={16} />}
-              {copied ? "已复制" : copyFailed ? "重试复制" : "复制口播"}
-            </button>
-            <span role="status" className={copyFailed ? "lf-error" : "sr-only"}>
-              {copyResult?.id === example.id && (copyResult.success ? "口播正文已复制。" : "复制未成功，请选中正文复制。")}
-            </span>
-          </article>
-        </div>
+    <div className={s.heading}>
+      <div><div className={s.tag} data-rise="label">{label}</div><h2 id={id}>{title}</h2></div>
+      <div data-rise="copy" className={s.tabs} role="group" aria-label={label}>{children}</div>
+    </div>
+  );
+}
+
+type StoryActions = { animate: boolean; suspended: boolean; onStartExample: (id: LandingStoryId) => void; onNext: () => void };
+
+export function ProjectPreview(props: StoryActions) {
+  const [id, select] = useState<LandingStoryId>("bowl");
+  return (
+    <section className={"lf-panel lf-project " + s.panel} id="swh-project" data-swh-panel aria-labelledby="lf-story">
+      <div className={"lf-wrap " + s.wrap} id="swh-modules">
+        <Heading label="宠物动画 · 从分镜到成片" title={<><span className="lf-clause">一句口播，</span><span className="lf-clause lf-color">怎么拍出戏？</span></>} id="lf-story">
+          {(Object.keys(landingStories) as LandingStoryId[]).map(key =>
+            <button type="button" key={key} aria-pressed={id === key} onClick={() => select(key)}>
+              {landingStories[key].title}
+            </button>)}
+        </Heading>
+        <Story key={id} id={id} {...props} />
       </div>
     </section>
+  );
+}
+
+function Story({ id, animate, suspended, onStartExample, onNext }: StoryActions & { id: LandingStoryId }) {
+  const { title, copy } = landingStories[id];
+  const { beats, cuts, note } = storyboards[id];
+  const { active, seek, player, enlarge, modal, tools } = useCasePlayer(beats, { animate, suspended }, cuts);
+  return (
+    <>
+      <div className={s.lead} data-rise="copy"><b>原始口播</b><span>{copy}</span></div>
+      <div className={s.pair}>
+        <div data-rise="frame">
+          <div className={s.meta}>四格分镜<small>{animate ? "分镜随成片同步 · 点击定位" : "点击分镜定位视频"}</small>
+            <button type="button" className={s.action}
+              onClick={() => enlarge({ src: caseRoot + "/" + id + "-full.webp", title: title + " · 四格分镜", note })}>
+              放大原图 <Expand size={16} />
+            </button>
+          </div>
+          <div className={s.board} data-case={id}>
+            {beats.map(([time, name], index) =>
+              <button type="button" key={name} aria-pressed={active === index} onClick={() => seek(index)}
+                aria-label={name + "，定位到 " + time.toFixed(2) + " 秒"}
+                style={{ backgroundImage: "url(" + caseRoot + "/" + id + ".webp)" }}>
+                <span>0{index + 1}</span>
+              </button>)}
+          </div>
+        </div>
+        <div data-rise="aside">
+          <div className={s.meta}>生成视频<small>10 秒　·　16:9</small>{tools}</div>
+          <div className={s.screen}>{player(id, title, id + "-poster")}</div>
+        </div>
+      </div>
+      <div className={s.times} data-rise="last">
+        {beats.map(([time, name, detail], index) =>
+          <button type="button" key={name} aria-pressed={active === index} onClick={() => seek(index)}>
+            <strong><span>{time.toFixed(2)} 秒</span>{name}</strong><span>{detail}</span>
+          </button>)}
+      </div>
+      <div className={s.extras} data-rise="last">
+        <span>{id === "bowl" ? "看它的前爪，从抱紧饭碗到松开爪子，笑点就藏在这两个动作里。" : "从飞奔到轻手轻脚，再到挤进拖鞋之间，节奏跟着它的心思走。"} </span>
+        <button type="button" className={s.action} onClick={() => onStartExample(id)}>用案例开始排版</button>
+        <button type="button" className={s.action} onClick={onNext}>看看创作智能体 <ArrowDown size={16} /></button>
+      </div>
+      {modal}
+    </>
+  );
+}
+
+type StartCommerce = PreviewOptions & { onCreate: () => void };
+
+export function LandingIndustryScripts({ onCreate, animate, suspended }: StartCommerce) {
+  const [selected, select] = useState(0);
+  const item = commerceCases[selected];
+  return (
+    <section className={"lf-panel lf-cases " + s.panel} id="swh-industry-scripts" data-swh-panel aria-labelledby="swh-industry-title">
+      <div className={"lf-wrap " + s.wrap} id="swh-value">
+        <div className={s.commerceIntro}>
+          <div>
+            <div className={s.tag} data-rise="label">AI 带货创作</div>
+            <h2 id="swh-industry-title"><span className="lf-clause">有好货，没人出镜？</span><br /><span className="lf-clause lf-color">有卖点，不知道怎么讲？</span></h2>
+          </div>
+          <div className={s.caseMenu} data-rise="copy">
+            <div className={s.caseBar}>
+              <strong><Film size={19} aria-hidden="true" />切换视频案例</strong>
+              <button type="button" className={s.action} onClick={onCreate}>去做带货视频 <ArrowRight size={17} /></button>
+            </div>
+            <div className={s.choices} role="group" aria-label="带货案例">
+              {commerceCases.map(({ id, name, poster }, index) =>
+                <button key={id} type="button" aria-pressed={selected === index} aria-controls="commerce-demo"
+                  onClick={() => select(index)}
+                  onKeyDown={event => {
+                    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                    event.preventDefault();
+                    const count = commerceCases.length;
+                    const next = (index + (event.key === "ArrowRight" ? 1 : -1) + count) % count;
+                    event.currentTarget.parentElement?.querySelectorAll("button")[next]?.focus({ preventScroll: true });
+                    select(next);
+                  }}>
+                  <span aria-hidden="true" style={{ backgroundImage: `url(${caseRoot}/${id}-s${poster}.webp)` }} />
+                  {name}
+                  <Check size={17} strokeWidth={3} aria-hidden="true" />
+                </button>)}
+            </div>
+            <p>给 AI 商品图和卖点，选人物讲解或不露脸，15 秒拍出商品的看点。</p>
+          </div>
+        </div>
+        <Product key={item.id} item={item} animate={animate} suspended={suspended} />
+      </div>
+    </section>
+  );
+}
+
+function Product({ item, animate, suspended }: PreviewOptions & { item: (typeof commerceCases)[number] }) {
+  const { id, name, imageCount, beats, hook, poster } = item;
+  const [closeup, setCloseup] = useState(false);
+  // Keep file IDs stable, but number the selected images in upload order.
+  const refs = Array.from({ length: imageCount }, (_, i) => i + 1)
+    .filter(number => !closeup || number !== item.person);
+  const prompt = (closeup ? item.closeup : item.prompt)
+    .replace(/@图片(\d+)/gu, (_, n) => "@图片" + (refs.indexOf(Number(n)) + 1));
+  const { active, seek, player, tools, enlarge, modal } = useCasePlayer(beats, { animate, suspended });
+  const [copyStatus, setCopyStatus] = useState<{ prompt: string; label: string } | null>(null);
+  const promptBody = useRef<HTMLDivElement>(null);
+  async function copyPrompt() {
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setCopyStatus({ prompt, label: "已复制全文" });
+    } catch {
+      if (!promptBody.current || promptBody.current.textContent !== prompt) return;
+      const selection = window.getSelection();
+      if (selection) selection.selectAllChildren(promptBody.current);
+      setCopyStatus({ prompt, label: selection ? "已选中，请手动复制" : "请手动复制" });
+    }
+  }
+  return (
+    <div id="commerce-demo" className={s.shop}>
+      <div className={s.film} data-rise="frame">
+        <div className={s.vertical}>
+          {player(id, name + "参考原片", id + "-s" + poster)}
+          {tools}
+        </div>
+        <div className={s.strip}>
+          <div className={s.meta}>原片分镜<small>点击定位</small></div>
+          {beats.map(([time, label], index) =>
+            <button type="button" key={label} aria-pressed={active === index} onClick={() => seek(index)}>
+              <img alt="" loading="lazy" width={90} height={160} src={caseRoot + "/" + id + "-s" + index + ".webp"} />
+              <strong><span>{time.toFixed(1)} 秒</span>{label}</strong>
+            </button>)}
+        </div>
+      </div>
+      <div className={s.copy} data-rise="aside">
+        <h3 aria-live="polite">{hook}</h3>
+        <div className={s.spec}>{closeup && id === "mint" ? "只拍手和随身包。镜头跟着开盖、取片、合盖三个动作走，用一声咔嗒结束。" : item.idea}</div>
+        <div className={s.block}>
+          <div className={s.meta}>参考素材
+            <small>{refs.length} 张图片{prompt.includes("@音频") && " · 1 条音色参考"}　点击放大</small>
+          </div>
+          <div className={s.refs}>
+            {refs.map((number, i) => {
+              const base = caseRoot + "/" + id + "-" + number;
+              const label = "@图片" + (i + 1);
+              return <button key={base} type="button"
+                onClick={() => enlarge({ src: base + ".webp", title: name + " · " + label })}>
+                <img alt="" loading="lazy" width={100} height={100} src={base + "-thumb.webp"} />{label}
+              </button>;
+            })}
+          </div>
+        </div>
+        <div className={s.block}>
+          <div className={s.meta}>
+            <div className={s.modes} role="group" aria-label="切换改编提示词">
+              <strong>改编提示词</strong>
+              {["人物讲解", "不露脸"].map((mode, i) =>
+                <button key={mode} type="button" aria-pressed={closeup === Boolean(i)}
+                  onClick={() => { setCloseup(Boolean(i)); setCopyStatus(null); }}>{mode}</button>)}
+            </div>
+            <button type="button" className={s.action} onClick={copyPrompt} aria-live="polite">
+              <Copy size={16} />{copyStatus?.prompt === prompt ? copyStatus.label : "复制全文"}
+            </button>
+          </div>
+          <div ref={promptBody} className={s.prompt}>
+            {prompt.split(/(@(?:图片|音频)\d+|\d+–\d+秒)/u).map((part, i) => {
+              if (part.startsWith("@")) return <b key={i}>{part}</b>;
+              if (/^\d+–\d+秒$/u.test(part)) return <strong key={i}><br />{part}</strong>;
+              return part;
+            })}
+          </div>
+          <div className={s.note}>左侧为参考原片，右侧为改编方案。复制提示词后，可在带货创作中替换成自己的素材。</div>
+        </div>
+      </div>
+      {modal}
+    </div>
   );
 }

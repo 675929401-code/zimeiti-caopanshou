@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCreditBalance } from "@/lib/wallet-display";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { receiptSettled, validReceiptAmount } from "@/lib/payment-receipt";
@@ -144,7 +145,7 @@ function PaymentResultContent() {
     || status === "refunded" || status === "refund_released" ? REFUND_LABELS[status] : null;
   const refundInProgress = status === "refund_processing" || status === "refund_reconciliation";
   const balanceLabel = wallet
-    ? orderInfo?.type === "credits" ? `当前可用积分 ${wallet.credits.toLocaleString("zh-CN")}` : `当前现金余额 ¥${wallet.cashBalance.toFixed(2)}`
+    ? orderInfo?.type === "credits" ? `当前可用积分 ${formatCreditBalance(wallet.credits)}` : `当前现金余额 ¥${wallet.cashBalance.toFixed(2)}`
     : null;
 
   return (

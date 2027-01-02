@@ -39,6 +39,7 @@ class NextResponse extends Response { static json(body, init) { return new NextR
 let task, model, plan, calls, authAllowed, contentAllowed, unsafe, expiryCalls;
 const owner='owner';
 const imports = {
+ '@/lib/storyboard-download-range': load('src/lib/storyboard-download-range.ts', {}),
  'next/server': {NextResponse},
  '@/lib/autodl-h3-owned-result': {resolveOwnedAutodlH3VideoResultJobId(){throw Error('H3_FORBIDDEN');}},
  '@/lib/video-autodl-comfyui-workflow': {isAutodlComfyuiHostedProtocol:()=>false},

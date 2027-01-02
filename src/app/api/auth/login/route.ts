@@ -105,7 +105,13 @@ async function rejectLogin(request: NextRequest, params: {
   );
 }
 
+import { observedOperation } from "@/lib/server/observed-operation";
+
 export async function POST(request: NextRequest) {
+  return observedOperation(request, "auth.login", handleLogin);
+}
+
+async function handleLogin(request: NextRequest) {
   const clientIP = getAuthSessionClientIP(request);
   if (!clientIP) {
     await writeLoginLog(request,{method:"password",status:"failed",failReason:"登录网络地址未能核验"});

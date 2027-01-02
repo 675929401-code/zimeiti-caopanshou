@@ -109,7 +109,7 @@ const common = {
   ProviderAdmissionUnavailableError: FixtureProviderAdmissionUnavailableError,
   GaoruiProviderAssetError: FixtureGaoruiProviderAssetError,
   personAssetAdmission: { required: false },
-  storyboardOnly: false, prepareBoard: undefined,
+  storyboardOnly: false, prepared: { panels: undefined },
   billing: { tokenQuote: undefined },
   acquireProviderAdmission: async request => {
     assert.equal(request.memberId, state.row.user_id); assert.equal(request.videoTask, state.row.id);

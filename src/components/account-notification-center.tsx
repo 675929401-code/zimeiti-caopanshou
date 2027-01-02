@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bell, Check, WalletCards } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
+import { ACCOUNT_NOTICE_READ, ACCOUNT_NOTICE_CHANNEL, isRechargeNotice, rechargeTimeLabel } from "@/lib/recharge-notice-client";
 import { dismissReminder, dismissedReminders } from "@/lib/dismissed-reminders";
 import { useDeferToolNotifications } from "@/hooks/use-defer-tool-notifications";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { feedbackNoticeHref } from "@/lib/member-feedback";
 import { invalidatePaymentWallet, onlineRechargeNoticeHref } from "@/lib/payment-wallet-client";
-import { focusPushNotificationTitle, PushNotificationHeader, PushNotificationReminder } from "@/components/push-notification-card";
+import { focusPushNotificationTitle, PushNotificationHeader, PushNotificationReminder, RechargeMessage } from "@/components/push-notification-card";
 import { useApp } from "@/contexts/app-context";
 import {
   APP_DIALOG_CLAIMED_EVENT,
@@ -25,7 +26,7 @@ import {
 } from "@/lib/client-dialog-queue";
 
 const POLL_INTERVAL_MS = 15_000;
-const CHANNEL_NAME = "account-notifications-v1";
+const CHANNEL_NAME = ACCOUNT_NOTICE_CHANNEL;
 const DELIVERY_SESSION_KEY = "account_notification_delivery_session_v1";
 const RECENT_PAGE_SIZE = 50;
 const BACKLOG_PAGE_SIZE = 100;
@@ -41,6 +42,7 @@ type AccountNotification = {
   cami_status?: "redeemed" | "expired" | "unavailable" | null;
   is_read: boolean;
   created_at: string;
+  credited_at?: string | null;
   read_at: string | null;
   metadata?: Record<string, unknown>;
 };
@@ -140,6 +142,8 @@ export function AccountNotificationCenter() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [toastId, setToastId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const readPending = useRef<string | null>(null);
+  const [cornerError, setCornerError] = useState("");
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -312,7 +316,7 @@ export function AccountNotificationCenter() {
       if (hasNewRecharge) invalidatePaymentWallet(token);
       if (newlyArrived) {
         queueToast(newlyArrived.id);
-      } else if (!dialogOpenRef.current && unreadItems.length > 0 && !toastIdRef.current) {
+      } else if (!dialogOpenRef.current && unreadItems.length > 0 && (!toastIdRef.current || !unreadItems.some(item => item.id === toastIdRef.current))) {
         queueToast(unreadItems[0].id);
       } else if (unreadItems.length === 0) {
         queueToast(null);
@@ -338,6 +342,9 @@ export function AccountNotificationCenter() {
       try { sessionStorage.removeItem(DELIVERY_SESSION_KEY); } catch { /* no-op */ }
     }
     previousSessionIdentityRef.current = sessionIdentity;
+    readPending.current = null;
+    setSaving(false);
+    setCornerError("");
     const deliverySession = sessionIdentity
       ? readDeliverySession(sessionIdentity)
       : { initialized: false, knownIds: new Set<string>() };
@@ -373,12 +380,14 @@ export function AccountNotificationCenter() {
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("open-account-notifications", onOpen);
     window.addEventListener("refresh-account-notifications", onRefresh);
+    window.addEventListener(ACCOUNT_NOTICE_READ, onRefresh);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("open-account-notifications", onOpen);
       window.removeEventListener("refresh-account-notifications", onRefresh);
+      window.removeEventListener(ACCOUNT_NOTICE_READ, onRefresh);
     };
   }, [authenticated, load, openDialog]);
 
@@ -422,7 +431,7 @@ export function AccountNotificationCenter() {
     if (!authenticated || typeof BroadcastChannel === "undefined") return;
     const channel = new BroadcastChannel(CHANNEL_NAME);
     channelRef.current = channel;
-    channel.onmessage = () => void load();
+    channel.onmessage = () => window.dispatchEvent(new Event(ACCOUNT_NOTICE_READ));
     return () => {
       channel.close();
       if (channelRef.current === channel) channelRef.current = null;
@@ -446,12 +455,16 @@ export function AccountNotificationCenter() {
   const toastItem = items.find((item) => item.id === toastId && !item.is_read) || null;
 
   const markRead = useCallback(async (notification: AccountNotification) => {
-    if (notification.is_read || saving) return;
+    if (notification.is_read) return true;
+    if (readPending.current || saving || previousSessionIdentityRef.current !== sessionIdentity) return false;
+    readPending.current = notification.id;
+    const current = () => previousSessionIdentityRef.current === sessionIdentity && readPending.current === notification.id;
+    setCornerError("");
     setSaving(true);
     setError("");
     try {
       const response = await fetch("/api/notifications/user", {
-        method: "PUT",
+        method: "PUT", keepalive: true, signal: AbortSignal.timeout(8000),
         headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify({ notificationId: notification.id }),
       });
@@ -462,6 +475,7 @@ export function AccountNotificationCenter() {
         readAt?: unknown;
         error?: unknown;
       } | null;
+      if (!current()) return false;
       const readAt = typeof receipt?.readAt === "string" && Number.isFinite(Date.parse(receipt.readAt))
         ? receipt.readAt
         : "";
@@ -480,15 +494,31 @@ export function AccountNotificationCenter() {
       itemsRef.current = next;
       setItems(next);
       closeDialog();
-      channelRef.current?.postMessage({ type: "read", id: notification.id });
+      try { channelRef.current?.postMessage({ type: "read" }); } catch { /* The receipt is already saved. */ }
+      window.dispatchEvent(new Event(ACCOUNT_NOTICE_READ));
+      return true;
     } catch (markError) {
-      setError(markError instanceof Error ? markError.message : "已读状态保存失败");
+      if (!current()) return false;
+      if (isRechargeNotice(notification)) {
+        setCornerError(notification.id);
+        setError("已读状态未保存，请重试。无需重复充值。");
+      } else {
+        setError(markError instanceof Error ? markError.message : "已读状态保存失败");
+      }
+      return false;
     } finally {
-      setSaving(false);
+      if (current()) {
+        readPending.current = null;
+        setSaving(false);
+      }
     }
-  }, [closeDialog, headers, saving]);
+  }, [closeDialog, headers, saving, sessionIdentity]);
 
   function dismissReader() {
+    if (selected && !selected.is_read && isRechargeNotice(selected)) {
+      void markRead(selected);
+      return;
+    }
     if (selected && !selected.is_read) dismissReminder("account", userId, dismissedRemindersRef.current, selected.id);
     closeDialog();
   }
@@ -505,8 +535,20 @@ export function AccountNotificationCenter() {
           icon={toastItem.type.startsWith("wallet_") ? WalletCards : Bell}
           title={toastItem.title}
           description={toastItem.content}
+          receipt={isRechargeNotice(toastItem) ? {
+            saving, time: rechargeTimeLabel(toastItem.credited_at, toastItem.created_at),
+            error: cornerError === toastItem.id ? "已读状态未保存，请重试。无需重复充值。" : "",
+            onLater: () => {
+              dismissReminder("account", userId, dismissedRemindersRef.current, toastItem.id);
+              queueToast(null);
+            },
+          } : undefined}
           onOpen={() => openDialog(toastItem.id)}
           onDismiss={() => {
+            if (isRechargeNotice(toastItem)) {
+              void markRead(toastItem);
+              return;
+            }
             dismissReminder("account", userId, dismissedRemindersRef.current, toastItem.id);
             queueToast(null);
           }}
@@ -515,7 +557,7 @@ export function AccountNotificationCenter() {
 
       <Dialog open={dialogOpen} onOpenChange={(open) => { if (!open) dismissReader(); }}>
         <DialogContent data-testid="account-notification-dialog" data-platform-popup="account-reader" data-tone="normal" showCloseButton={false} onOpenAutoFocus={focusPushNotificationTitle} className="push-notification-surface push-notification-reader">
-          <PushNotificationHeader label="账号消息" unreadCount={unreadCount} icon={Bell} closeLabel="关闭账号消息" onClose={dismissReader} />
+          <PushNotificationHeader label="账号消息" unreadCount={unreadCount} icon={Bell} closeLabel={selected && isRechargeNotice(selected) && !selected.is_read ? "已阅读并关闭" : "关闭账号消息"} onClose={dismissReader} />
 
           <div className="notice-reader-body min-h-0 overflow-y-auto overscroll-contain">
             {loadError && (
@@ -526,13 +568,18 @@ export function AccountNotificationCenter() {
             )}
             {selected ? (
               <article className="notice-article">
-                <div className="notice-meta">
-                  {selected.type.startsWith("wallet_") && <span className="notice-category">资产到账</span>}
-                  <time dateTime={selected.created_at}>{formatBeijing(selected.created_at)}</time>
-                </div>
-                <h2 tabIndex={-1}>{selected.title}</h2>
-                <p className="notice-copy">{selected.content}</p>
-                {onlineRechargeNoticeHref(selected) && <button className="notice-button notice-button-accent" type="button" onClick={() => { void markRead(selected); closeDialog(); router.push(onlineRechargeNoticeHref(selected)!); }}>查看到账详情</button>}
+                {isRechargeNotice(selected) ? (
+                  <RechargeMessage title={selected.title} content={selected.content}
+                    creditedAt={selected.credited_at} notifiedAt={selected.created_at} />
+                ) : <>
+                  <div className="notice-meta">
+                    {selected.type.startsWith("wallet_") && <span className="notice-category">资产到账</span>}
+                    <time dateTime={selected.created_at}>{formatBeijing(selected.created_at)}</time>
+                  </div>
+                  <h2 tabIndex={-1}>{selected.title}</h2>
+                  <p className="notice-copy">{selected.content}</p>
+                </>}
+                {onlineRechargeNoticeHref(selected) && <button className="notice-button notice-button-accent" type="button" disabled={saving} onClick={async () => { if (await markRead(selected)) {closeDialog();router.push(onlineRechargeNoticeHref(selected)!);} }}>查看到账详情</button>}
                 {feedbackNoticeHref(selected) && <button className="notice-button notice-button-accent" type="button" onClick={()=>{ void markRead(selected); closeDialog(); router.push(feedbackNoticeHref(selected)!); }}>查看反馈</button>}
                 {selected.has_cami_code && selected.cami_status && (
                   <p className="mt-5 text-xs font-medium text-[var(--secondary-foreground)]">
@@ -560,8 +607,16 @@ export function AccountNotificationCenter() {
           </div>
 
           <footer className="notice-reader-footer">
-            <button type="button" onClick={() => { closeDialog(); router.push("/profile?tab=notifications"); }} className="notice-button notice-button-quiet notice-footer-action">消息中心</button>
-            {selected && !selected.is_read && <button type="button" onClick={() => void markRead(selected)} disabled={saving} className="notice-button notice-button-primary">{saving ? "保存中..." : "已知晓"}</button>}
+            {selected && isRechargeNotice(selected) && cornerError === selected.id ?
+              <button type="button" className="notice-button notice-button-quiet" disabled={saving} onClick={() => {
+                dismissReminder("account", userId, dismissedRemindersRef.current, selected.id);
+                closeDialog();
+              }}>稍后处理</button> : (
+            <button type="button" disabled={saving} onClick={async () => {
+              if (selected && isRechargeNotice(selected) && !selected.is_read && !await markRead(selected)) return;
+              closeDialog(); router.push("/profile?tab=notifications");
+            }} className="notice-button notice-button-quiet notice-footer-action">消息中心</button>)}
+            {selected && !selected.is_read && <button type="button" onClick={() => void markRead(selected)} disabled={saving} className="notice-button notice-button-primary">{saving ? "保存中..." : isRechargeNotice(selected) ? (cornerError === selected.id ? "重试保存已读" : "已阅读") : "已知晓"}</button>}
           </footer>
         </DialogContent>
       </Dialog>

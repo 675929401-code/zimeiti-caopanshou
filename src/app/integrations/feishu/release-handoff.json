@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "route": "/integrations/feishu",
+  "audiences": ["member", "admin"],
+  "navigation": {"mode": "direct", "from": null, "source": null},
+  "dependencies": {
+    "apis": ["src/app/api/integrations/feishu/bind/route.ts", "src/app/api/integrations/feishu/gateway/route.ts", "src/app/api/integrations/feishu/exports/[id]/route.ts"],
+    "assets": [],
+    "configuration": ["src/config/feishu-bridge.json"],
+    "environment": [],
+    "migrations": ["supabase/migrations/20270101050000_feishu_business_bridge.sql"],
+    "storage": ["deploy/policies/database-contract.v1.json"]
+  }
+}

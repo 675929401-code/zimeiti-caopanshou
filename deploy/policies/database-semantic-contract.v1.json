@@ -2,17 +2,17 @@
   "schemaVersion": 1,
   "kind": "database-semantic-contract",
   "profile": "public-runtime-contract.v1",
-  "generatedAt": "2026-12-31T03:02:36.668Z",
-  "sourceLabel": "reviewed:isolated-restore:video-fault-link:20261231110000",
+  "generatedAt": "2027-01-01T01:33:00.894Z",
+  "sourceLabel": "reviewed:isolated-schema-migration-delta:20261231124500-20270101093000",
   "sourceDatabase": "zimeiti_prod",
-  "migrationManifestSha256": "d9acc4c343c0b27b1ff1f903da37269c759ec32bc01633b41b8dc7c46e178ca7",
+  "migrationManifestSha256": "32db513357f9689ae4f8bafcfa4e0a419b21c0f4e8d285f99ae5a93eae64240a",
   "extraObjectPolicy": "structural extras warn; privilege extras block",
   "snapshot": {
     "profile": "public-runtime-contract.v1",
     "sections": {
       "tables": {
-        "rows": 328,
-        "sha256": "fe1807f06d767df884ac4bfeadde248b62f1596f05e4308010dd4e1bd49a3e89",
+        "rows": 333,
+        "sha256": "8b3ae8db9ff9b0841f78f2c878dcdf89ed4aa2372773248c60a4445d131192be",
         "exactExtras": false,
         "objects": [
           {
@@ -304,6 +304,22 @@
             "sha256": "79b86de2f884069c90fddde77e14c73664e808f7f5fe8313302b3804aaf97dfa"
           },
           {
+            "key": "public|feishu_account_bindings",
+            "sha256": "a006cdb47d98a20f0b72ac7789c92324daa87fa509e22e0e2ce428504f0205fd"
+          },
+          {
+            "key": "public|feishu_bridge_audit",
+            "sha256": "dfdb69c68eb26b0b667ad987d3bb1a646958f73880005144c3a72c6d1f37e83d"
+          },
+          {
+            "key": "public|feishu_bridge_nonces",
+            "sha256": "ddd874d6601e6b22cfde9b50060a50546ee8d158fa0ccb109459d9a29565da23"
+          },
+          {
+            "key": "public|feishu_export_jobs",
+            "sha256": "ebd23fe0a1ae4b12a5b1a76e3924bc970b396732c685e89954c0b1a2a259aabc"
+          },
+          {
             "key": "public|formatter_history",
             "sha256": "4bb386bddb8c05c113493163e79d3c475ccb87321cd0a1da8ad8fa1af7b8dfcd"
           },
@@ -566,6 +582,10 @@
           {
             "key": "public|offline_payment_receipts",
             "sha256": "656659c3330c7d3a303d9426f92b24f00c2188fbcd7764cae844090a6a606e6a"
+          },
+          {
+            "key": "public|operation_fault_resolutions",
+            "sha256": "1aa4d9e1fa3bb9fae6132eaada0a7f28b77e9251ba99a6d365bc3f1e90843294"
           },
           {
             "key": "public|operation_flight_events",
@@ -1330,8 +1350,8 @@
         ]
       },
       "columns": {
-        "rows": 4032,
-        "sha256": "14d57813fe23c556eae5bea9b650f622e0d3bd78e0da40d8dd884f45d0756322",
+        "rows": 4072,
+        "sha256": "6567f46a25aacc4241e2138aa83dac82613268c9ba855913f93299671da958a4",
         "exactExtras": false,
         "objects": [
           {
@@ -5227,6 +5247,150 @@
             "sha256": "3fdac9388970c4b08ad626677dfbb4749126564b9700951440d9ead0a241620f"
           },
           {
+            "key": "public|feishu_account_bindings|auth_session_id",
+            "sha256": "94526874af9f293281e05e8c3e56a4237bbe07b0c1b2f370374443e2c968847d"
+          },
+          {
+            "key": "public|feishu_account_bindings|created_at",
+            "sha256": "ae5eab447d6543052f78c80a80099dd13530af779821688ea1ed1d57a2edd851"
+          },
+          {
+            "key": "public|feishu_account_bindings|expires_at",
+            "sha256": "42e9297dcc411e28d64410dc0165285b8a16a81001fa61e0704a7f0d7f402051"
+          },
+          {
+            "key": "public|feishu_account_bindings|id",
+            "sha256": "fb359068736c4b21e7828d049082f2a952c9454efbd87144f26d63eb19f991ab"
+          },
+          {
+            "key": "public|feishu_account_bindings|revoked_at",
+            "sha256": "99aeacb6a084b236a6d4211f3cbb77cf17cc50fa1b3b5eb5fddba9da63f231be"
+          },
+          {
+            "key": "public|feishu_account_bindings|step_up_hash",
+            "sha256": "315315be09e674ef753c2e9d9befd05ca4242872f3f1eb4a085e3a48bb63c3ae"
+          },
+          {
+            "key": "public|feishu_account_bindings|tenant_key",
+            "sha256": "117fc3985981415f86e16102162156d7abac80abfa4ad5ff3586cd7b39f52759"
+          },
+          {
+            "key": "public|feishu_account_bindings|union_id",
+            "sha256": "76c0721dda7b9643f7415d047d42e9f479dd4cb74d84e123eae3db896085753d"
+          },
+          {
+            "key": "public|feishu_account_bindings|updated_at",
+            "sha256": "7fc05eb6a47db4fd299e0dd155d59262690bab24c81c45cf5b8cab8eee4bcb1b"
+          },
+          {
+            "key": "public|feishu_account_bindings|user_id",
+            "sha256": "618216baefbedbfd4079b88961ab1a3cbf45c85dcd05b012af746485773ce724"
+          },
+          {
+            "key": "public|feishu_bridge_audit|actor_hash",
+            "sha256": "41985b2d1163baa470c570761f6578881422d7c2c012148ec3d3645403646e8c"
+          },
+          {
+            "key": "public|feishu_bridge_audit|created_at",
+            "sha256": "317f22a75bf5adbb09baa229bdb1d4f674438ade8160d72a9298907cbb7b9b63"
+          },
+          {
+            "key": "public|feishu_bridge_audit|id",
+            "sha256": "1e247c23a56863db9087ee4a37371778a92154e2664e5d50c7f51a303b57ce6b"
+          },
+          {
+            "key": "public|feishu_bridge_audit|operation",
+            "sha256": "b683e8e76568b4324b1ed79d0858806e81cbf44cf3a458dde7849f3f2480074e"
+          },
+          {
+            "key": "public|feishu_bridge_audit|outcome",
+            "sha256": "16a5c768c5834769333454542a65017c8c6a77a30e795a70f6972e58b6f1e4fb"
+          },
+          {
+            "key": "public|feishu_bridge_audit|resource_id",
+            "sha256": "5f68b58557eff3a8edc27e8530a9a9060f773628ba9b7840ebb58c019b03fecc"
+          },
+          {
+            "key": "public|feishu_bridge_audit|user_id",
+            "sha256": "f15701e49054d0198fb46bde5b4e2408fba8e30a79be4416afb7dea6fd010f04"
+          },
+          {
+            "key": "public|feishu_bridge_nonces|actor_hash",
+            "sha256": "63b5da5b66516a83323452f1e3da0794a3f3f8e1a567a62f80a522b7799f5be4"
+          },
+          {
+            "key": "public|feishu_bridge_nonces|created_at",
+            "sha256": "feea820d0e0bceaf5cc70aaf8eff9ca5609e267b76ca788b2162918df8ae50a6"
+          },
+          {
+            "key": "public|feishu_bridge_nonces|expires_at",
+            "sha256": "4ddedebe929a6dd7981b590cbd6ad131c9b70eb9bd5d197de16234bbb39bce69"
+          },
+          {
+            "key": "public|feishu_bridge_nonces|nonce",
+            "sha256": "9d58d99189a6c09cacdeaebca1788e5b95e61405fa04180e04879356b5010cae"
+          },
+          {
+            "key": "public|feishu_export_jobs|binding_id",
+            "sha256": "6322622862081b0ad0c766455c9bb9b41cb7c115b855f541b7383c963c01e034"
+          },
+          {
+            "key": "public|feishu_export_jobs|completed_at",
+            "sha256": "4360f6f8a6a1599221b3966cc4ad221c142c8a0d54dfc47013d08d374ee4a939"
+          },
+          {
+            "key": "public|feishu_export_jobs|created_at",
+            "sha256": "c744cf233af907672615626c80df456dbad7aa8b60e525296704d75e2dcdbb88"
+          },
+          {
+            "key": "public|feishu_export_jobs|criteria",
+            "sha256": "b4dc4f937a25c503576b52dafa05d80bd0a8de8497ba03223f490b688bcbedb1"
+          },
+          {
+            "key": "public|feishu_export_jobs|dataset",
+            "sha256": "d54d3637e7be95b684d4bae5633b5d2413147c2508cc39118e974f488dc34939"
+          },
+          {
+            "key": "public|feishu_export_jobs|error_code",
+            "sha256": "753c2cfcc32fa43a2eedf7d42bc82f133ac5a2831d972d8fe932325670d6dff0"
+          },
+          {
+            "key": "public|feishu_export_jobs|expires_at",
+            "sha256": "c0c6fa6ff03150e8f8156a148b1921e80099958b520c892296c1e99c5f5dc640"
+          },
+          {
+            "key": "public|feishu_export_jobs|id",
+            "sha256": "605c344c6a9c5aa34b4caef8ba04d61c4d820a949b169be9922e8c7e1c672730"
+          },
+          {
+            "key": "public|feishu_export_jobs|lease_id",
+            "sha256": "30f81f15cd93cecf55710d3671562b16c6c06a653b224238c102cd1caad3f814"
+          },
+          {
+            "key": "public|feishu_export_jobs|lease_until",
+            "sha256": "a7ec4297aa3f2addf4cf57e9dc6655b8862eba5147b213394ba94319e78b23a4"
+          },
+          {
+            "key": "public|feishu_export_jobs|payload",
+            "sha256": "7d838a96a12fce155f90191a98c8f3b9be9594f53ac86ed6d0d71fd98aff272b"
+          },
+          {
+            "key": "public|feishu_export_jobs|request_key",
+            "sha256": "118053260131260d58ba56c1e1d31fce49a10a90c15960bf49bb4009aabb7501"
+          },
+          {
+            "key": "public|feishu_export_jobs|row_count",
+            "sha256": "75b14fa0becbf7e3bd1ccc539e12c2da18b8caa3b3220e6f1c3bbdd1b6a62892"
+          },
+          {
+            "key": "public|feishu_export_jobs|state",
+            "sha256": "1f7a74fa018412f4a63e9ba2ec2572aa0bcac336cead1b7ad1e29b882a5e3baf"
+          },
+          {
+            "key": "public|feishu_export_jobs|user_id",
+            "sha256": "ed4470750dfdc45c91bb4e9c19f8f8e96fba5c2d9363fbeae9dc269ccbedf88d"
+          },
+          {
             "key": "public|formatter_history|char_count",
             "sha256": "c8c8ec7caff9b39dade2a4a50901d1959790c6981c3d317636b0ebc273fb7e30"
           },
@@ -8319,6 +8483,14 @@
             "sha256": "822fa8d4c4cce06ba0c2400c83479461b2241941e201391e4fb3b16f27166db4"
           },
           {
+            "key": "public|model_pool_admission_checks|configuration_approved_at",
+            "sha256": "060c7cc2f26811553ecc40c0280e2a3f23cd5ca0a4c16d3192f3c4ebfe17b594"
+          },
+          {
+            "key": "public|model_pool_admission_checks|configuration_approved_by",
+            "sha256": "3fb3d14bf971a5ef17f2e31c3b31935f52b0163510f097bb47420b10ef9fd8c4"
+          },
+          {
             "key": "public|model_pool_admission_checks|created_at",
             "sha256": "bd4ce55b8b54edb06f070d318c372f6c1e2c28c431ed924380cf37a8ca93bf4c"
           },
@@ -8529,6 +8701,22 @@
           {
             "key": "public|offline_payment_receipts|voided_by",
             "sha256": "e906a71100e55f6b9c24efacdce49fc18fc6b153905428fd2d112df42a7bed4b"
+          },
+          {
+            "key": "public|operation_fault_resolutions|fingerprint",
+            "sha256": "72bd27e1e667f8851375b87fd5d9f762f98054847d1845ff157c05152e299b3e"
+          },
+          {
+            "key": "public|operation_fault_resolutions|fixed_at",
+            "sha256": "58c014750696de4653c0746495267c00535bd2686ede0f986e861098b76a210f"
+          },
+          {
+            "key": "public|operation_fault_resolutions|fixed_by",
+            "sha256": "e41f7955fd8a9edd6392e136b0e1b0eda2bfccca021bf0176feab3425a41c174"
+          },
+          {
+            "key": "public|operation_fault_resolutions|fixed_version",
+            "sha256": "398af8b3039a04ec3636551ada7f2e0b55460b8a1d911081e41ba81f5cf3efea"
           },
           {
             "key": "public|operation_flight_events|build_id",
@@ -17453,20 +17641,12 @@
           {
             "key": "public|workspace_model_config_releases|validation_result",
             "sha256": "ee25f76189f214993091fb18f1c92a9df20db206de8a18e6c57abc276f23fe2e"
-          },
-          {
-            "key": "public|model_pool_admission_checks|configuration_approved_at",
-            "sha256": "060c7cc2f26811553ecc40c0280e2a3f23cd5ca0a4c16d3192f3c4ebfe17b594"
-          },
-          {
-            "key": "public|model_pool_admission_checks|configuration_approved_by",
-            "sha256": "3fb3d14bf971a5ef17f2e31c3b31935f52b0163510f097bb47420b10ef9fd8c4"
           }
         ]
       },
       "constraints": {
-        "rows": 2234,
-        "sha256": "a7d885bb424696bc8a92554c08ad51d06ff9483f830346b00261fe5717fcc6d4",
+        "rows": 2247,
+        "sha256": "f3e690f23d33e8ca51db6d3284ee719f8211cde83df3dfe88fb8c044a433474e",
         "exactExtras": false,
         "objects": [
           {
@@ -19554,6 +19734,46 @@
             "sha256": "c435dc79780f7776a5e5623be56d9c74e6a856b971330a39c5d658982c4651dd"
           },
           {
+            "key": "public|feishu_account_bindings|feishu_account_bindings_pkey",
+            "sha256": "4dfb1db817e0ebd0821b44b4e896fb4aa9ad293057e480ea0355e86da0984242"
+          },
+          {
+            "key": "public|feishu_account_bindings|feishu_account_bindings_tenant_key_union_id_key",
+            "sha256": "21e1242548c5bfb96218f2a57fcec5de6e374cf2cf3ca99ece158da89214a685"
+          },
+          {
+            "key": "public|feishu_account_bindings|feishu_account_bindings_user_id_fkey",
+            "sha256": "ac0b265db9e64a4f85f08c98e0f82a6c4cf7425904e844ce04e295379bcfb39e"
+          },
+          {
+            "key": "public|feishu_bridge_audit|feishu_bridge_audit_pkey",
+            "sha256": "274ead07aa575ebb7f8e06548f962c06f648a85d40a164caaba6bd12da5071a7"
+          },
+          {
+            "key": "public|feishu_bridge_nonces|feishu_bridge_nonces_pkey",
+            "sha256": "92d625a8f380885eb4cebfb0dbc17c994d9e393450c0f90050f509ae01c5869e"
+          },
+          {
+            "key": "public|feishu_export_jobs|feishu_export_jobs_binding_id_fkey",
+            "sha256": "50fcd200c0e5bcd563fc997b15186d7e99addd43fa047fda7962aa68bfd2ee6d"
+          },
+          {
+            "key": "public|feishu_export_jobs|feishu_export_jobs_binding_id_request_key_key",
+            "sha256": "bd9d883153e978185639d08e690cf3c6156dc19c9df59ee3b16089224705f0fe"
+          },
+          {
+            "key": "public|feishu_export_jobs|feishu_export_jobs_pkey",
+            "sha256": "fecabedf705c700f26bd3c69236d813544fc3fbc42b1a93deb1cf118b68f23e2"
+          },
+          {
+            "key": "public|feishu_export_jobs|feishu_export_jobs_state_check",
+            "sha256": "4c00774ed59314cadfc6ce4d1a7617668894a164db10a4110d61c52e75605de6"
+          },
+          {
+            "key": "public|feishu_export_jobs|feishu_export_jobs_user_id_fkey",
+            "sha256": "b9c8cc286324befa53392f7dc0ec6973683a3c633e606171ac2848a07aaa953e"
+          },
+          {
             "key": "public|formatter_history|formatter_history_pkey",
             "sha256": "433135403d8dd688d57c3081bdfaa683aa1c1a837b0106c39e22ff9bab23d1b6"
           },
@@ -21390,6 +21610,10 @@
             "sha256": "1a0dae11db29572e10cdf7fbae49ae0d0414ca00a4dec1d74286b0d46ae899c8"
           },
           {
+            "key": "public|model_pool_admission_checks|pool_configuration_approval_complete",
+            "sha256": "e0e5d87a094141b7591a9f0cddca860dbd3c90a6f205f80a7d302d1de8731d16"
+          },
+          {
             "key": "public|model_pool_config_releases|enforce_pool_admission",
             "sha256": "4f6e91075399a37e7068e512f4889f82a9a47d6e22dcf53b616f2621e7ea16a0"
           },
@@ -21480,6 +21704,18 @@
           {
             "key": "public|offline_payment_receipts|offline_payment_receipts_status_check",
             "sha256": "809f964bf86431a45f1a08288ec5901d7860b99a2950803b3e947fc687dbdb5e"
+          },
+          {
+            "key": "public|operation_fault_resolutions|operation_fault_resolutions_fingerprint_check",
+            "sha256": "d84ca7ddb37ac830d92ba36e92262edb18b8433c2cc0cd7282a78fbee2429d45"
+          },
+          {
+            "key": "public|operation_fault_resolutions|operation_fault_resolutions_fixed_version_check",
+            "sha256": "be8fdf5c271540e7fdb74842e599e109ccddd55b2bbba3ea227dc436634dc9b6"
+          },
+          {
+            "key": "public|operation_fault_resolutions|operation_fault_resolutions_pkey",
+            "sha256": "a0623cf4b22f2f7a6f5fd11b95562abafca7a728af302d7bd2a3220ffc60413e"
           },
           {
             "key": "public|operation_flight_events|operation_flight_error_fingerprint_format",
@@ -26400,16 +26636,12 @@
           {
             "key": "public|workspace_model_config_releases|workspace_model_config_releases_validation_result_check",
             "sha256": "0cdea6f61f94d91a0c904fee79113cbe1d54adb3e49c5d5a73f9c26dfe5ae308"
-          },
-          {
-            "key": "public|model_pool_admission_checks|pool_configuration_approval_complete",
-            "sha256": "e0e5d87a094141b7591a9f0cddca860dbd3c90a6f205f80a7d302d1de8731d16"
           }
         ]
       },
       "indexes": {
-        "rows": 860,
-        "sha256": "478e4ec09a00460bd814ec7aba9fc673bb1e15e59edf1c15d7ec34c1a61afd44",
+        "rows": 870,
+        "sha256": "488ea6baef6426581930cc57c8395d6f191bec3b26158f456d2c491f3296d03f",
         "exactExtras": false,
         "objects": [
           {
@@ -27149,6 +27381,38 @@
             "sha256": "aa15ad6651f3aaad8fcdd49e05a7505731021048c182d7d72d8340c7eb5f0208"
           },
           {
+            "key": "public|feishu_account_bindings|feishu_account_bindings_pkey",
+            "sha256": "6f2e76758dbf0a46e1f18fc9ba1567be7f40c0916aad46d3f2ed7ef190ce6339"
+          },
+          {
+            "key": "public|feishu_account_bindings|feishu_account_bindings_tenant_key_union_id_key",
+            "sha256": "cc3df1049246f20a9376bb477a6dcfbe15f89b665f42cb81d7627eb37721a233"
+          },
+          {
+            "key": "public|feishu_account_bindings|feishu_bindings_user_idx",
+            "sha256": "47d24b4da0c7d48edb44775655bb7a4e8e085c0d789b2f8d04c1b00e95f5d8c2"
+          },
+          {
+            "key": "public|feishu_bridge_audit|feishu_bridge_audit_pkey",
+            "sha256": "203f5490b956c8da122888ff3f5945d52a9ec6522995c0b07e226b5baedb0198"
+          },
+          {
+            "key": "public|feishu_bridge_nonces|feishu_bridge_nonces_pkey",
+            "sha256": "fb0d1e459a3dc6ab5c65afbde6e546c1d995e3e2f38d361215c3874d60503b94"
+          },
+          {
+            "key": "public|feishu_export_jobs|feishu_export_jobs_binding_id_request_key_key",
+            "sha256": "efd4d2334b81f7ecea71166fd6ebb991a62a52ebb763a0604c04b2275ec37181"
+          },
+          {
+            "key": "public|feishu_export_jobs|feishu_export_jobs_pkey",
+            "sha256": "fde95331f4aa6db3448b8a0c48781d0b3d41cde6bb482413507154b638053e12"
+          },
+          {
+            "key": "public|feishu_export_jobs|feishu_export_jobs_user_idx",
+            "sha256": "be9fa6035a9f0b40ddf11193fe1f5cff54c1cd54ad7f3e6bb76a86240b2958fe"
+          },
+          {
             "key": "public|formatter_history|formatter_history_pkey",
             "sha256": "a701420da5b8d2b8f089c6e47f1775d82ac2f246ceb31a7c9fa67bf1147ddfc3"
           },
@@ -27855,6 +28119,14 @@
           {
             "key": "public|offline_payment_receipts|offline_payment_void_request_unique",
             "sha256": "d906cbaef7cfb20ca43e8d256d0858eaaf9645e04f0681e561f0f529fc5e063d"
+          },
+          {
+            "key": "public|operation_fault_resolutions|operation_fault_resolutions_pkey",
+            "sha256": "bbbcec0d9faf58033fff634c1d733698b4f1eed15e6a65ba1a5a2c0aae12f457"
+          },
+          {
+            "key": "public|operation_flight_events|operation_fault_incident_idx",
+            "sha256": "1acf5cf147a944f872838467b2a002da7cbb808f991dde5318e6c98083da1594"
           },
           {
             "key": "public|operation_flight_events|operation_flight_events_domain_outcome_idx",
@@ -29855,8 +30127,8 @@
         ]
       },
       "functions": {
-        "rows": 593,
-        "sha256": "ce2d67a045dd3d751143f37cb979e7b021ddbd26ba476c5a71df6a5362cbd498",
+        "rows": 606,
+        "sha256": "5537700f9ff0ebf0c8ae7fe5c79e957e76279cacaa020f3c034e45806681ad59",
         "exactExtras": false,
         "objects": [
           {
@@ -29897,7 +30169,7 @@
           },
           {
             "key": "public|apply_agent_catalog_publication_v1|p_actor text, p_step_hash text, p_plan jsonb, p_fields jsonb, p_expected_row_hash text, p_model_proof jsonb",
-            "sha256": "686a9cdc2facfcfd77299da69955da1c4017fcc12d2df8be3217d1e4e14703c1"
+            "sha256": "1a8b8d41fad6181e1d176d0b2d9061a1ce6e33ccff0f97eadbbbb8e9f0f7c365"
           },
           {
             "key": "public|apply_agent_reorder_cas_v1|p_entries jsonb",
@@ -30094,6 +30366,10 @@
           {
             "key": "public|claim_extraction_attempt_atomic|p_record_id text, p_user_id text, p_client_request_id text, p_request_kind text, p_payload_fingerprint text",
             "sha256": "10457cdf9aaf7d15a60878fcc0e7576528ea527b78998304b3c9e594a6e1a8cf"
+          },
+          {
+            "key": "public|claim_feishu_export|p_binding uuid, p_user text, p_key text, p_dataset text, p_criteria jsonb",
+            "sha256": "fcd3618b1a8f0989353641111edd07740ecdb4f9c807c5ba64286b739863d258"
           },
           {
             "key": "public|claim_gaorui_provider_person_asset_v1|p_scope_key text, p_scope jsonb, p_claim_token uuid, p_budget_authorization_id text, p_maximum_charge_cny numeric",
@@ -30344,6 +30620,10 @@
             "sha256": "191d384cc1a1135f7aa06838a9ed22d71728fa1c36b71d9ff8851f79192ae7c0"
           },
           {
+            "key": "public|feishu_business_snapshot|p_dataset text, p_start date, p_end date, p_roster text[]",
+            "sha256": "ee9673b7f0d811d84d33929d1707cac54aff19941021d48e270d666da358bcef"
+          },
+          {
             "key": "public|finalize_digital_human_long_job|p_parent_id text, p_worker text, p_billing_operation_id text, p_charged_yuan numeric",
             "sha256": "c73c3f51ba926c7cc8804c5e7ff93fb7a723ca38e7e6892e3b32acabc992aaa8"
           },
@@ -30590,6 +30870,10 @@
           {
             "key": "public|lock_reviewed_text_activation_owner_v1|p_actor text, p_step_hash text",
             "sha256": "cb9fc73181ff06b4db9e914aa7ed4289c74da1c4a37520b4cc048ab9b6b40439"
+          },
+          {
+            "key": "public|maintain_feishu_bridge|",
+            "sha256": "264bd6712554b50a384bb3dec125141c609b7357825761d689e0badaa6cf51f9"
           },
           {
             "key": "public|maintain_shared_agent_config_revision|",
@@ -30945,7 +31229,7 @@
           },
           {
             "key": "public|normalize_operation_fault_event|",
-            "sha256": "390849d7c065fa2417fcf980bad9556d19a9e1eb51d833bd9cfd64cad5c00bf6"
+            "sha256": "075fe0d35380105baf4282237fe690281e704550580230ceccc5b0c12c278515"
           },
           {
             "key": "public|operating_dashboard_source_members|p_source text",
@@ -31288,6 +31572,10 @@
             "sha256": "b56cfa199a470bb6b9c60fc176d0700aec2c080b98698c58235fb62de8e34242"
           },
           {
+            "key": "public|publish_configured_model_pool|p_release uuid, p_actor uuid, p_snapshot_hash text, p_base uuid, p_base_hash text, p_checked_probes uuid[], p_image_only text",
+            "sha256": "30d21cdcc00549d0e3024d6930ac769d5ce38f877a65fdee02c2b44a010942f6"
+          },
+          {
             "key": "public|publish_image_model_addition_only_atomic|p_actor_id uuid, p_release_id uuid, p_expected_candidate_sha256 text, p_expected_current_id uuid, p_expected_current_sha256 text, p_target_model_id text, p_dry_run boolean, p_expected_current_snapshot jsonb, p_expected_candidate_snapshot jsonb",
             "sha256": "ee1bf3ec19dfe70c820918e3aabfb8d6a0068c16b9e16fdb585e242859574d33"
           },
@@ -31617,7 +31905,7 @@
           },
           {
             "key": "public|redeem_cami_membership_atomic|p_user_id text, p_code text, p_idempotency_key text",
-            "sha256": "811a8e3157557de3276d03bcefbf81e4d47c353f4d95a439288f66fa9e1d135b"
+            "sha256": "ae489f3c376db65dd8385f534f32105af0658501af2e03dedb6bfd3fe1fed12f"
           },
           {
             "key": "public|refund_publish_cash_unissued_atomic|p_actor text, p_admission uuid, p_expected_revision integer, p_evidence jsonb",
@@ -31852,12 +32140,52 @@
             "sha256": "0bbbf54cc7b64d8e2ab37a1a4db1d50e7ec5c147d2ed3ab49cec67ce50cb55c6"
           },
           {
+            "key": "public|review_alias|label text, v text",
+            "sha256": "1009d2661f01fcf5a2ae8ada92ca939958be277a7700bbc412511678cd8c80c1"
+          },
+          {
+            "key": "public|review_cards|p_members text[], p_all boolean, p_q text",
+            "sha256": "3a6ec1d42764c98bdb0afa70d34a1125d3415defd347b6a47fb120d582aa3824"
+          },
+          {
+            "key": "public|review_faults|p_start date, p_end date, p_refs text[], p_finance boolean",
+            "sha256": "7d9803f49f121bfaa757f064230da796d9f896d20e5db51cb4b68518a50be8c9"
+          },
+          {
             "key": "public|review_invitation_risk_atomic|p_admin_id text, p_record_id text, p_decision text, p_note text, p_request_key text",
             "sha256": "90d379f9ce79295ac2e681f484c0102aeb2dbd4bd67dea18d37a89ac1dba16d4"
           },
           {
+            "key": "public|review_jobs|p_members text[], p_start date, p_end date, p_finance boolean, p_models boolean, p_q text, p_live boolean",
+            "sha256": "13b729d20e4e91690894de699b3a5964f406a7ad2b7d621a26765db384683aaa"
+          },
+          {
+            "key": "public|review_ledger_ok|op wallet_operations",
+            "sha256": "711290fc45fe6e0460fe844e43f975fd82baf870525bb8e9cb6a65a4a088af39"
+          },
+          {
+            "key": "public|review_orders|p_members text[], p_q text",
+            "sha256": "270d2609165c768999b5d0ff94234841507d0d986729559166104b8dd47608d3"
+          },
+          {
             "key": "public|review_prompt_guard_log|p_log_id uuid, p_status text, p_note text, p_actor_id text",
             "sha256": "5eeb275433ef99f94cb9e42c35abd25f747a054ece840ecc12dd503365d8f22d"
+          },
+          {
+            "key": "public|review_receipts|p_members text[], p_q text",
+            "sha256": "77ba1968ec7fd9053359e039db2ffbc2972e320034e7e4dfd6aad5125db80c3c"
+          },
+          {
+            "key": "public|review_resolve|p_signature text, p_seen timestamp with time zone, p_version text, p_actor text",
+            "sha256": "a47ffd398757266554255e5b75ea1d44ae7ffd62f9829062a90e5714f7431b8a"
+          },
+          {
+            "key": "public|review_retention|p_members text[], p_start date, p_end date",
+            "sha256": "abdface2eab17697dc070bc2292c7e403f63e1e83baa9adfea3156a1f0c52e62"
+          },
+          {
+            "key": "public|review_trace|v text",
+            "sha256": "cbd5a5120ecf0494448251abca6f6afd0d7f2f7657519f7528a24f32564d91dd"
           },
           {
             "key": "public|revoke_admin_step_up_sessions|p_actor_id text, p_token_hash text",
@@ -32226,10 +32554,6 @@
           {
             "key": "public|white_label_settle_rebate|p_partner uuid, p_amount numeric, p_receipt text, p_actor text",
             "sha256": "9f9daea1fa1c47100fe9f592a3d07ec7be96ba486f168253192ddd3f21a96607"
-          },
-          {
-            "key": "public|publish_configured_model_pool|p_release uuid, p_actor uuid, p_snapshot_hash text, p_base uuid, p_base_hash text, p_checked_probes uuid[], p_image_only text",
-            "sha256": "30d21cdcc00549d0e3024d6930ac769d5ce38f877a65fdee02c2b44a010942f6"
           }
         ]
       },
@@ -33476,8 +33800,8 @@
         ]
       },
       "sequences": {
-        "rows": 37,
-        "sha256": "48e6f7df131e6ec7c1a50a1ef1a40e6eabefc2716346c9238346a99c2630de8b",
+        "rows": 38,
+        "sha256": "c511021621e057604e79c8243c67ed6b7ba533f307ae6134f9fe951acce94416",
         "exactExtras": false,
         "objects": [
           {
@@ -33499,6 +33823,10 @@
           {
             "key": "public|extraction_attempt_reconciliation_audit_id_seq",
             "sha256": "f578dad616b5f33836a8b2be09c676789a690555aa45dda63dda0ca89447fa62"
+          },
+          {
+            "key": "public|feishu_bridge_audit_id_seq",
+            "sha256": "cf0530209cfcd1e0340138a0f5b88d2ab7934a6b6a7cd9f67fe7ee04eee3fb7c"
           },
           {
             "key": "public|image_model_validation_reconciliation_audit_id_seq",
@@ -33643,8 +33971,8 @@
         "objects": []
       },
       "table-privileges": {
-        "rows": 1344,
-        "sha256": "e88f25f2522656b08c53b555cd94b7f399ee5c6098e164799d26af69cc4237e9",
+        "rows": 1363,
+        "sha256": "39c13b63a342138ae8deddfd7259b0ca5b6a2b603d05d902120b14b856d1f6b4",
         "exactExtras": true,
         "objects": [
           {
@@ -35176,6 +35504,70 @@
             "sha256": "c0ab9f92b3c493632f3f02bf55c49ebf2d8be775694a289de5d8c5c03aba549f"
           },
           {
+            "key": "public|feishu_account_bindings|service_role|DELETE",
+            "sha256": "97b953c0cd1c340289ce8780044f79f4066dfa1787f5c0f9f78ec9cf9390a24d"
+          },
+          {
+            "key": "public|feishu_account_bindings|service_role|INSERT",
+            "sha256": "bae2738231a8033a5beda063e13477e9eb6a3221ca2dbf79c11a749428d5e495"
+          },
+          {
+            "key": "public|feishu_account_bindings|service_role|SELECT",
+            "sha256": "2023c83b7c21b4c8eca3a153f2fb0027c36a9427bcfc0ece2b89d6a9a26e90eb"
+          },
+          {
+            "key": "public|feishu_account_bindings|service_role|UPDATE",
+            "sha256": "27a7c006d9aa9d908905176ea714af3587b8e3581568557519c83ce92e90ac6b"
+          },
+          {
+            "key": "public|feishu_bridge_audit|service_role|DELETE",
+            "sha256": "293bf7adff8e887038abcd550eef92be9c770a8a91891b7e75270318e08b23b1"
+          },
+          {
+            "key": "public|feishu_bridge_audit|service_role|INSERT",
+            "sha256": "4d1dd1ef593f23ae0d1bfa507dccb19c3f13b564d4f922bb951627163661fce5"
+          },
+          {
+            "key": "public|feishu_bridge_audit|service_role|SELECT",
+            "sha256": "a6cdf28037dd1b94cf12a545c9e0a329ed5d8f85c645065e2b075c129158bec5"
+          },
+          {
+            "key": "public|feishu_bridge_audit|service_role|UPDATE",
+            "sha256": "ab5b67293da0434ce3d86b214b5baaed19353c809816db960162b3b1c4d8a26d"
+          },
+          {
+            "key": "public|feishu_bridge_nonces|service_role|DELETE",
+            "sha256": "005bc8550290f22331f439176966961b6a5d40a45212458f0c42f6a77cbc8991"
+          },
+          {
+            "key": "public|feishu_bridge_nonces|service_role|INSERT",
+            "sha256": "894c89bdcc839a6b17b2297b8c797e797b1456e8f53a5e45f874cd7c490bb955"
+          },
+          {
+            "key": "public|feishu_bridge_nonces|service_role|SELECT",
+            "sha256": "e0e909a7b49e83391841724da6d46abc4cc3f0db783b9af4cd0a6f712af4316c"
+          },
+          {
+            "key": "public|feishu_bridge_nonces|service_role|UPDATE",
+            "sha256": "9613b5fa3158f1720ecbd9d065ccd0477ddbda368d6fad356b278db764d75db8"
+          },
+          {
+            "key": "public|feishu_export_jobs|service_role|DELETE",
+            "sha256": "c3bebd4224e4d5a99d984af35b1d5c851c8cc71b1a21ddf50e160e86efe35b56"
+          },
+          {
+            "key": "public|feishu_export_jobs|service_role|INSERT",
+            "sha256": "fcf89a79c739049a0db16fea124d187bb58b6f15125f19cc52abefd2e043c78f"
+          },
+          {
+            "key": "public|feishu_export_jobs|service_role|SELECT",
+            "sha256": "86b83de41ad545324b3af89051f4ef8c4a0a97988aa81e252a1cb3621e435899"
+          },
+          {
+            "key": "public|feishu_export_jobs|service_role|UPDATE",
+            "sha256": "2de5cf47efe58ff769bea21141fe1958633cf92853ad31ad685ca62dd562ec15"
+          },
+          {
             "key": "public|formatter_history|service_role|DELETE",
             "sha256": "2e510d9b4214e07fc23ec58cc75605afc6b9df083a7dc395d6688d3ba301423a"
           },
@@ -36478,6 +36870,18 @@
           {
             "key": "public|offline_payment_receipts|service_role|TRUNCATE",
             "sha256": "5d5588ca1f7982df4c773a591258bf225e383eed229e327078cee9a461a05b81"
+          },
+          {
+            "key": "public|operation_fault_resolutions|service_role|INSERT",
+            "sha256": "deb78c4fbd026e20af3a5031083cc0528bc8fbb749dcdd8bf9bfb792de585e18"
+          },
+          {
+            "key": "public|operation_fault_resolutions|service_role|SELECT",
+            "sha256": "81db28242c1998b05ddcf98d0133e53cd2d83272eec3cfa71c3feedcb61bd02a"
+          },
+          {
+            "key": "public|operation_fault_resolutions|service_role|UPDATE",
+            "sha256": "32f95cd2b1f74c761a59e3d88d8e79ad7e9dab355f2ff120a9eda47f8667b634"
           },
           {
             "key": "public|operation_flight_events|service_role|DELETE",
@@ -39026,8 +39430,8 @@
         ]
       },
       "sequence-privileges": {
-        "rows": 42,
-        "sha256": "611d2bc2c087d8ea4771a9691316c2fae5414695e35a845cce4460699cb2ab1e",
+        "rows": 44,
+        "sha256": "1d39c06ba0ac4f13c51efe6286653a67f347ca59b287c356c5e109c54530edc3",
         "exactExtras": true,
         "objects": [
           {
@@ -39061,6 +39465,14 @@
           {
             "key": "public|extraction_attempt_reconciliation_audit_id_seq|service_role|USAGE",
             "sha256": "feb4375d8755133ee4041e2e4091cfaf1d7ce104fd25b043a679faeece9f5a83"
+          },
+          {
+            "key": "public|feishu_bridge_audit_id_seq|service_role|SELECT",
+            "sha256": "3952e4c8184dd5c8a6c9018c95dff96de496c0987512117faa5a37c7a7ac579c"
+          },
+          {
+            "key": "public|feishu_bridge_audit_id_seq|service_role|USAGE",
+            "sha256": "ba94d1f1bc0a59b4723d62339a2e709b2f83490989ca9ee5c310bfa66cc5d7ee"
           },
           {
             "key": "public|image_model_validation_reconciliation_audit_id_seq|service_role|SELECT",
@@ -39201,8 +39613,8 @@
         ]
       },
       "function-privileges": {
-        "rows": 397,
-        "sha256": "f506b5634f3a07484748ce64dfbbcc54ae27ec6a1be87d441a0b3920d5e2bca3",
+        "rows": 410,
+        "sha256": "d1d568daef798141e6f04d76da2658700f290d6f6856a231d10692d91d075e85",
         "exactExtras": true,
         "objects": [
           {
@@ -39418,6 +39830,10 @@
             "sha256": "32d6d5a4707dd41e2839d0e850edaa2d842e869cc32de1d51b08199ecee4adde"
           },
           {
+            "key": "public|claim_feishu_export|p_binding uuid, p_user text, p_key text, p_dataset text, p_criteria jsonb|service_role|EXECUTE",
+            "sha256": "a4cce2d1416b9a2cdd0f174b5740f09122067e4b6272648adc44a77b46f4276b"
+          },
+          {
             "key": "public|claim_gaorui_provider_person_asset_v1|p_scope_key text, p_scope jsonb, p_claim_token uuid, p_budget_authorization_id text, p_maximum_charge_cny numeric|service_role|EXECUTE",
             "sha256": "bbfe42e82af0809146fda0ffcb7866e4470fb62087587d966dd3bc205cf18705"
           },
@@ -39598,6 +40014,10 @@
             "sha256": "3235470741c15d26a0289ef6514d508873bebdae5ad1ceecc2a99e0709004283"
           },
           {
+            "key": "public|feishu_business_snapshot|p_dataset text, p_start date, p_end date, p_roster text[]|service_role|EXECUTE",
+            "sha256": "4d55353b2bfc70a1d2c8663752409d36c72980fb816dc3ffa96ad7f8d2a5045c"
+          },
+          {
             "key": "public|finalize_digital_human_long_job|p_parent_id text, p_worker text, p_billing_operation_id text, p_charged_yuan numeric|service_role|EXECUTE",
             "sha256": "9c6823a9ffcf84fb079e9b640edf1e40a033e8d3d25508d69e4be554b4daa43e"
           },
@@ -39756,6 +40176,10 @@
           {
             "key": "public|lock_reviewed_text_activation_owner_v1|p_actor text, p_step_hash text|service_role|EXECUTE",
             "sha256": "6cc3b197288f0614bf7248106a3c1d80c91fbcd5e00ec8ef9b1c7e0973936a9c"
+          },
+          {
+            "key": "public|maintain_feishu_bridge||service_role|EXECUTE",
+            "sha256": "8786c8602e9a4290495a5d7493b8be6eec3aa12f73a045fc5535d61271368b71"
           },
           {
             "key": "public|mark_announcement_read|p_announcement_id text, p_user_id text, p_revision integer|service_role|EXECUTE",
@@ -40040,6 +40464,10 @@
           {
             "key": "public|publish_commerce_config_release_atomic|p_release_id uuid, p_actor_id uuid, p_expected_candidate_sha text, p_expected_current_id uuid, p_expected_current_sha text|service_role|EXECUTE",
             "sha256": "6e7d878e5f85cd969d4f2815ded93df4ab0cef0f9d9b229428fb1150a612a190"
+          },
+          {
+            "key": "public|publish_configured_model_pool|p_release uuid, p_actor uuid, p_snapshot_hash text, p_base uuid, p_base_hash text, p_checked_probes uuid[], p_image_only text|service_role|EXECUTE",
+            "sha256": "07dc44413651ba4841ebda910e5387e3f961ec1413f1aacd38ae20f1dff0888f"
           },
           {
             "key": "public|publish_image_model_addition_only_atomic|p_actor_id uuid, p_release_id uuid, p_expected_candidate_sha256 text, p_expected_current_id uuid, p_expected_current_sha256 text, p_target_model_id text, p_dry_run boolean, p_expected_current_snapshot jsonb, p_expected_candidate_snapshot jsonb|service_role|EXECUTE",
@@ -40514,12 +40942,52 @@
             "sha256": "8fa981b55606042da90f38bba9cc15ced645f6b2b64d0e4c75e795e4cdcbb4f7"
           },
           {
+            "key": "public|review_alias|label text, v text|service_role|EXECUTE",
+            "sha256": "38844595db07678e8f602e9a246d42380a928723bb1950f8884d65e20f42d581"
+          },
+          {
+            "key": "public|review_cards|p_members text[], p_all boolean, p_q text|service_role|EXECUTE",
+            "sha256": "4c49b7339ea84862c97f4b429d29cc9fbcb2ca27c3cdad0d91730caf00fc6c5d"
+          },
+          {
+            "key": "public|review_faults|p_start date, p_end date, p_refs text[], p_finance boolean|service_role|EXECUTE",
+            "sha256": "178242768bfa473ede0906c59af73d5b2c2b6c3e5951d1dfdcac29ce47be4c4f"
+          },
+          {
             "key": "public|review_invitation_risk_atomic|p_admin_id text, p_record_id text, p_decision text, p_note text, p_request_key text|service_role|EXECUTE",
             "sha256": "a7521cab21f7ad3c9959c241c1f984f4dd47b5350453b60c62cacfda98658310"
           },
           {
+            "key": "public|review_jobs|p_members text[], p_start date, p_end date, p_finance boolean, p_models boolean, p_q text, p_live boolean|service_role|EXECUTE",
+            "sha256": "faad77901a8e123b0f6560cb5705ca7ad8175c8f295ad1047f54c63a47f530ca"
+          },
+          {
+            "key": "public|review_ledger_ok|op wallet_operations|service_role|EXECUTE",
+            "sha256": "574d2b678ec17e477e1b917c49a689d4a968db8db23f44a833cf45134300b623"
+          },
+          {
+            "key": "public|review_orders|p_members text[], p_q text|service_role|EXECUTE",
+            "sha256": "c35f084f8a7c0378650be31496c879061db56c9f2bc4bf2ffa5ffc3cf7f2b7e6"
+          },
+          {
             "key": "public|review_prompt_guard_log|p_log_id uuid, p_status text, p_note text, p_actor_id text|service_role|EXECUTE",
             "sha256": "298c149780926228d4d164268daa62994aa7de5d45cae532f030a60eb70e50ff"
+          },
+          {
+            "key": "public|review_receipts|p_members text[], p_q text|service_role|EXECUTE",
+            "sha256": "b73ce88b1a0c876f1fed7cba0d6523187e618c6a798d6d9b844642c4d0e69f2d"
+          },
+          {
+            "key": "public|review_resolve|p_signature text, p_seen timestamp with time zone, p_version text, p_actor text|service_role|EXECUTE",
+            "sha256": "fe6466216bb5ac82993e4b66ed65bbe8967a93152a9ecd6b631a4d44c9abe37e"
+          },
+          {
+            "key": "public|review_retention|p_members text[], p_start date, p_end date|service_role|EXECUTE",
+            "sha256": "d3943e1bf7319d71918d43cb6edaeb761722a6008ce6a6a66f7a081b28f463b4"
+          },
+          {
+            "key": "public|review_trace|v text|service_role|EXECUTE",
+            "sha256": "50585d2e6f80d15b958182bb12c8faf3afdde0c78eda24b748f126754fe96c83"
           },
           {
             "key": "public|revoke_admin_step_up_sessions|p_actor_id text, p_token_hash text|service_role|EXECUTE",
@@ -40788,10 +41256,6 @@
           {
             "key": "public|white_label_settle_rebate|p_partner uuid, p_amount numeric, p_receipt text, p_actor text|service_role|EXECUTE",
             "sha256": "7c64715625a11bf164dd7e359db6df11b8dcfc55a618a1ce6c64c7400e19c7f9"
-          },
-          {
-            "key": "public|publish_configured_model_pool|p_release uuid, p_actor uuid, p_snapshot_hash text, p_base uuid, p_base_hash text, p_checked_probes uuid[], p_image_only text|service_role|EXECUTE",
-            "sha256": "07dc44413651ba4841ebda910e5387e3f961ec1413f1aacd38ae20f1dff0888f"
           }
         ]
       },
@@ -40819,7 +41283,7 @@
         ]
       }
     },
-    "sha256": "029a8fcb7a3097aa17278be33b9c67f9e7b6989fc197d71fe54d45eb2c3e5eec"
+    "sha256": "8b896d5efeb64388b7a83d8d37c969224502d172b2db5506cad523e490162275"
   },
-  "contractSha256": "ae044780eda7c2cab5a0f766a748b2a26ce18c4e68116113be08696dd6d2ef2c"
+  "contractSha256": "327af45b740b81baf3de17fcb2f5e78f7398ab36eb78ccaf81d6bb817ec47989"
 }

@@ -2178,6 +2178,8 @@ export async function POST(req: NextRequest) {
       recordFailure(classifiedError.code, classifiedError.category === "asset_input" ? 400 : 502, taskIdInternal);
       console.error("[Video/ProviderDiagnostic] submit failed", {
         traceId,
+        taskId: taskIdInternal,
+        refusal: result.refusalEvidence,
         modelId: selectedModel.id,
         modelName: selectedModel.model_name,
         protocolType: selectedModel.protocol_type,

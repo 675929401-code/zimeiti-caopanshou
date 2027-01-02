@@ -27,7 +27,7 @@ export function CamiAmountFields({ kind, cash, credits, defaultCash, defaultCred
         <input id="cami-credits" className={inputClass} type="number" min={0} max={MAX_CAMI_AMOUNT} step="0.000001"
           value={credits} placeholder={String(defaultCredits)} onChange={event => onCredits(event.target.value)} />
         {kind === "recharge" && <div className="mt-2 flex flex-wrap gap-1.5" aria-label="常用积分">
-          {[1000, 5000, 10000].map(amount => <button type="button" key={amount} className={presetsClass} onClick={() => onCredits(String(amount))}>{amount.toLocaleString("zh-CN")} 积分</button>)}
+          {[1000, 5000, 10000].map(amount => <button type="button" key={amount} className={presetsClass} onClick={() => onCredits(String(amount))}>{amount} 积分</button>)}
         </div>}
       </div>
     </fieldset>

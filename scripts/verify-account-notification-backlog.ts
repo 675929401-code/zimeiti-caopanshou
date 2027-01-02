@@ -1,3 +1,4 @@
+import * as rechargeReceipts from "../src/lib/server/recharge-receipts";
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
@@ -154,6 +155,7 @@ async function main() {
   const data = fixtures();
   globalThis.__notificationBacklogDatabase = paginationDatabase(data.all);
   const route = bundledRoute("src/app/api/notifications/user/route.ts", {
+    "@/lib/server/recharge-receipts": rechargeReceipts,
     "node:buffer": { Buffer },
     "next/server": responseStub(),
     "@/lib/auth": { verifyToken: async () => ({ userId: "user-1" }) },
@@ -237,7 +239,7 @@ async function main() {
     && clientSource.includes("recent.filter((item) => item.is_read)"), "POLL_MUST_MERGE_UNREAD_WITH_RECENT_WINDOW");
   assert(clientSource.includes("loadAbortRef.current?.abort()")
     && clientSource.includes("requestRef.current += 1"), "READ_RECEIPT_MUST_INVALIDATE_STALE_POLL");
-  assert(clientSource.includes("recent.find((item) => !item.is_read && !knownIdsRef.current.has(item.id))"), "ONLINE_TOAST_MUST_USE_RECENT_WINDOW");
+  assert(clientSource.includes("recent.find((item) => !item.is_read && !knownIdsRef.current.has(item.id) && !dismissedRemindersRef.current.has(item.id))"), "ONLINE_TOAST_MUST_USE_RECENT_WINDOW");
 
   assert.equal(globalThis.__notificationBacklogDatabase.effects.updates, 0, "VERIFIER_MUST_NOT_WRITE_BUSINESS_DATA");
   console.log(JSON.stringify({
