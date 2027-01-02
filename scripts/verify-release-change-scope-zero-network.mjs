@@ -509,7 +509,7 @@ try {
       assert.ok(mapped.browserAcceptance.requiredRoutes.includes(route), `${file} missing ${route}`);
     }
   }
-  for (const [index, component] of ["records.tsx", "wallet.tsx", "workspace.module.css", "page.tsx"].entries()) {
+  for (const [index, component] of ["records.tsx", "wallet.tsx", "workspace.module.css", "page.tsx", "release-handoff.json"].entries()) {
     const file = `src/app/integrations/feishu/operations/${component}`;
     const mapped = runScenario(`feishu-operations-${index}`, [{ status: "M", path: file, content: "fixture" }]);
     assert.deepEqual(mapped.browserAcceptance.unresolvedPaths, []);

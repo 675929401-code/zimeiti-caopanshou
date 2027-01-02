@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "fc3f8517c979e41a9ea7688a7c9d2248c4806141e9d773f76667d6704408a716",
-  "sourceFingerprint": "5d591dfece57c531679b49e40e29ed919179c91e871823f057e74b42e42ac5ba",
+  "sourceFingerprint": "5fdb3f307abb48231d83abc8dae03e5835fd3ffcf42b10e2384d7ff0701b17d9",
   "assetManifestSha256": "b0a19306a7a210310ebf82bda912e396ca94ff4500906e06ea1e3de96d8e2ea2",
   "assetDigest": "7b1e0496d15e49c3d7b8ff768f44cc5e0d02d08186b71b40ccbc6df0b0c955d3",
   "assetVersion": "sha256-7b1e0496d15e49c3d7b8ff768f44cc5e0d02d08186b71b40ccbc6df0b0c955d3",
-  "fileCount": 5524,
-  "totalBytes": 130534456,
+  "fileCount": 5525,
+  "totalBytes": 130535526,
   "files": [
     {
       "path": ".cnb.yml",
@@ -233,8 +233,8 @@
     },
     {
       "path": "deploy/policies/release-change-scope.v1.json",
-      "bytes": 20297,
-      "sha256": "a36636ded9f0c18f8ea21001b02133385ba47e9c145bbe1fbb73519578c5b79a"
+      "bytes": 20320,
+      "sha256": "f86afe0e2251ca53714a6a3912993f57711adcaf28ec81d59440edd33b071a3a"
     },
     {
       "path": "deploy/policies/release-policy.json",
@@ -2699,7 +2699,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "26334126802ad66de572ed5c6e2de6d99377a12350a64d3cf1336d963fc206dd"
+      "sha256": "aef84d2dad0478e448183c00186a1b604181210f7c6f91887bc323b69d027bde"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -7808,8 +7808,8 @@
     },
     {
       "path": "scripts/verify-release-change-scope-zero-network.mjs",
-      "bytes": 159435,
-      "sha256": "5a7a210feadd262272df00cc7ef362bdf087db787235bc7e322fae0f1284098c"
+      "bytes": 159459,
+      "sha256": "35ad00f728ad5233d3187d495488f7cfb6c965b590ea1d30d6007d0b4519cf28"
     },
     {
       "path": "scripts/verify-release-ci-performance.mjs",
@@ -11800,6 +11800,11 @@
       "path": "src/app/integrations/feishu/operations/records.tsx",
       "bytes": 6649,
       "sha256": "5c72d9d4fe89ebc9f063e5b148a7ffb22c5657e64d7e6d7b4e27b1c38f7b6583"
+    },
+    {
+      "path": "src/app/integrations/feishu/operations/release-handoff.json",
+      "bytes": 1023,
+      "sha256": "852b8f0b2b6cbf189c853f13c92f72d980a442f2b355383d14db8b29549fc2a3"
     },
     {
       "path": "src/app/integrations/feishu/operations/wallet.tsx",

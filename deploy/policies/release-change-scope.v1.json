@@ -87,7 +87,7 @@
       {
         "id": "feishu-operations-workspace",
         "patterns": [
-          "^src/app/integrations/feishu/operations/(?:(?:page|records|wallet)\\.tsx|workspace\\.module\\.css)$"
+          "^src/app/integrations/feishu/operations/(?:(?:page|records|wallet)\\.tsx|workspace\\.module\\.css|release-handoff\\.json)$"
         ],
         "routes": [
           "/integrations/feishu/operations",
