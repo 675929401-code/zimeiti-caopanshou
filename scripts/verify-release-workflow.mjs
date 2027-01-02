@@ -1295,6 +1295,9 @@ assert.ok(
   "artifact deployer launcher validation must not trust stat's locale/version-specific file description",
 );
 const browserAcceptanceRunner = read("scripts/run-release-browser-acceptance.mjs");
+assert.ok(browserAcceptanceRunner.includes("...homeBrowserAssets(assetManifest)"), "browser must stage the home gallery from the verified manifest");
+const homeAssets = spawnSync(process.execPath, ["scripts/verify-home-browser-assets.mjs"], { cwd: root, encoding: "utf8", windowsHide: true });
+assert.equal(homeAssets.status, 0, homeAssets.stderr || "home browser assets unavailable");
 for (const file of [
   "public/brand/zhilan-engine-mark.svg",
   "public/commerce-video-families/bytedance.svg",

@@ -135,7 +135,7 @@ export function OperatingDashboard({ token, openModelPool, deliveryAllowed, card
         return <button key={label} type="button" aria-pressed={!custom && dates.start===range.start && dates.end===range.end}
           onClick={()=>{setCustom(false);apply(dates);}}>{label}</button>;
       })}<button type="button" aria-pressed={custom} onClick={()=>{setDraft(range);setInvalid('');setCustom(true);}}>自定义</button></div>
-        {partnerScope===undefined&&financeAllowed&&<Link className={styles.refresh} href="/integrations/feishu/operations">会员充值与成本毛利</Link>}
+        {partnerScope===undefined&&financeAllowed&&<Link prefetch={false} className={styles.refresh} href="/integrations/feishu/operations">会员充值与成本毛利</Link>}
         <button type="button" className={styles.refresh} onClick={()=>refresh(v=>v+1)}><RefreshCw size={14}/>刷新</button>
       </div>
     </header>
