@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "fc3f8517c979e41a9ea7688a7c9d2248c4806141e9d773f76667d6704408a716",
-  "sourceFingerprint": "5fdb3f307abb48231d83abc8dae03e5835fd3ffcf42b10e2384d7ff0701b17d9",
+  "sourceFingerprint": "42614bb3a20b930b36d7b6e93e0c24c0eda77a6e6d00a9df9fdcbfa1eb61b594",
   "assetManifestSha256": "b0a19306a7a210310ebf82bda912e396ca94ff4500906e06ea1e3de96d8e2ea2",
   "assetDigest": "7b1e0496d15e49c3d7b8ff768f44cc5e0d02d08186b71b40ccbc6df0b0c955d3",
   "assetVersion": "sha256-7b1e0496d15e49c3d7b8ff768f44cc5e0d02d08186b71b40ccbc6df0b0c955d3",
-  "fileCount": 5525,
-  "totalBytes": 130535526,
+  "fileCount": 5612,
+  "totalBytes": 133691611,
   "files": [
     {
       "path": ".cnb.yml",
@@ -2699,7 +2699,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "aef84d2dad0478e448183c00186a1b604181210f7c6f91887bc323b69d027bde"
+      "sha256": "f32fcab9355233ca3a922dc7fbe93a7ed3333235ddefeb7ed9797f1e0f83671d"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -4307,6 +4307,431 @@
       "sha256": "237afff6de32b4f4939cba5298ec7adb7e578dcb8461bfa39526c76a653f4fe0"
     },
     {
+      "path": "scripts/fixtures/release-browser-assets/home-01182020d027538fbc2e65b36563006e1efe8db60cbc127569237679127efb47.webp",
+      "bytes": 28646,
+      "sha256": "01182020d027538fbc2e65b36563006e1efe8db60cbc127569237679127efb47"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-05738dbf2ad19964ea982a4120edfde4f78eb34e42b0ec3bb939cc73598db9ad.webp",
+      "bytes": 24706,
+      "sha256": "05738dbf2ad19964ea982a4120edfde4f78eb34e42b0ec3bb939cc73598db9ad"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-0829e4bd6e07e284501be50ba5dfdb8b5aa2c1385d041eda35e274ea5f3c642b.webp",
+      "bytes": 54574,
+      "sha256": "0829e4bd6e07e284501be50ba5dfdb8b5aa2c1385d041eda35e274ea5f3c642b"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-0ab2e2ac926ffe6b7690b1350f249de6a4b9fa92a2d8afc0067c2abfa79aaa26.webp",
+      "bytes": 15300,
+      "sha256": "0ab2e2ac926ffe6b7690b1350f249de6a4b9fa92a2d8afc0067c2abfa79aaa26"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-105685c9cbe0b6fb4679e02d98430a66542372cec3e51919dac9435203e4be8d.webp",
+      "bytes": 31940,
+      "sha256": "105685c9cbe0b6fb4679e02d98430a66542372cec3e51919dac9435203e4be8d"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-1a2f107d5c92be3d1f86ce594d522887b5b7134a0eed05478bb47c008b734d32.webp",
+      "bytes": 18618,
+      "sha256": "1a2f107d5c92be3d1f86ce594d522887b5b7134a0eed05478bb47c008b734d32"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-1b5f55c6e8c935a19b6850a97fc52a87c90281295f717ebb6f6cc968829dbb31.webp",
+      "bytes": 16160,
+      "sha256": "1b5f55c6e8c935a19b6850a97fc52a87c90281295f717ebb6f6cc968829dbb31"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-1bab1c14613b47e43182a5858bf14b248f9c91edd7508d19a680576625877ef7.jpg",
+      "bytes": 21320,
+      "sha256": "1bab1c14613b47e43182a5858bf14b248f9c91edd7508d19a680576625877ef7"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-1bb961fa0dc88e7ac4311c6d7743b6d74101f2467ef69d55ac5c68a47ffcee37.webp",
+      "bytes": 18454,
+      "sha256": "1bb961fa0dc88e7ac4311c6d7743b6d74101f2467ef69d55ac5c68a47ffcee37"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-23f7d90036db76dc949825a822afd29c76b032db4034e45da97ef07838a76d8f.webp",
+      "bytes": 25820,
+      "sha256": "23f7d90036db76dc949825a822afd29c76b032db4034e45da97ef07838a76d8f"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-24e2c49c911cdba53c287a388cf972724c7705b0403e36a01a57286f3b28070e.webp",
+      "bytes": 25282,
+      "sha256": "24e2c49c911cdba53c287a388cf972724c7705b0403e36a01a57286f3b28070e"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-2f0ca659b58d10f513d70c55f5f98a445e3835aae47901ebd4c56169bf2be995.webp",
+      "bytes": 43678,
+      "sha256": "2f0ca659b58d10f513d70c55f5f98a445e3835aae47901ebd4c56169bf2be995"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-307d095d89be78184243e44fcfb31febcb289649509f4e2e35de9fc1d9bbdc11.webp",
+      "bytes": 14290,
+      "sha256": "307d095d89be78184243e44fcfb31febcb289649509f4e2e35de9fc1d9bbdc11"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-30bd4c25fb9bd2f542a4f0e41a169e65b9a94e5a044af7222a27e9360bb05fa5.webp",
+      "bytes": 18694,
+      "sha256": "30bd4c25fb9bd2f542a4f0e41a169e65b9a94e5a044af7222a27e9360bb05fa5"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-355190ecf0265a4fd3899025a0150abf22216cb87a8277f9eceb11d87cb72322.webp",
+      "bytes": 14122,
+      "sha256": "355190ecf0265a4fd3899025a0150abf22216cb87a8277f9eceb11d87cb72322"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-361efdfc0a00cdddbc04ca5801e234ce267816b810f44daf1adc9a36c2de43e3.webp",
+      "bytes": 132408,
+      "sha256": "361efdfc0a00cdddbc04ca5801e234ce267816b810f44daf1adc9a36c2de43e3"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-38ea653310d64fadfac300ef39045560ec86824876c325e3e851f36aa9e10ede.webp",
+      "bytes": 334208,
+      "sha256": "38ea653310d64fadfac300ef39045560ec86824876c325e3e851f36aa9e10ede"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-3a6886e74273e92ff3f7748aae7e9208e674252ef779738f71650b9476089962.webp",
+      "bytes": 17534,
+      "sha256": "3a6886e74273e92ff3f7748aae7e9208e674252ef779738f71650b9476089962"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-3e5ae09c4924b3a41ccd65baa8f8a0372c27ba8e16811dfc64a9e4d30ee591a9.webp",
+      "bytes": 28470,
+      "sha256": "3e5ae09c4924b3a41ccd65baa8f8a0372c27ba8e16811dfc64a9e4d30ee591a9"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-408a10230b01650807461678a99721de59add675dcf9349e707c3d3e989cbfae.webp",
+      "bytes": 19462,
+      "sha256": "408a10230b01650807461678a99721de59add675dcf9349e707c3d3e989cbfae"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-436e686ba5b0e66dbdeb39c59f4dfd55bee5d66f4013bbe2ac87e552c0ccc0a7.webp",
+      "bytes": 38092,
+      "sha256": "436e686ba5b0e66dbdeb39c59f4dfd55bee5d66f4013bbe2ac87e552c0ccc0a7"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-45e3a2e7c6010f0c478da779aea3f6bbd08ba9d79645202aba57b20afa8e7e27.webp",
+      "bytes": 120940,
+      "sha256": "45e3a2e7c6010f0c478da779aea3f6bbd08ba9d79645202aba57b20afa8e7e27"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-46c59c15c36fcbfaa6d2553b5739e2701c477870d2a173407864fc290e366eb8.webp",
+      "bytes": 37462,
+      "sha256": "46c59c15c36fcbfaa6d2553b5739e2701c477870d2a173407864fc290e366eb8"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-4c6ea93f7cd401ba0d0ae95ea799a3d84104b8aa54d49a739cbf418b369a582f.webp",
+      "bytes": 33776,
+      "sha256": "4c6ea93f7cd401ba0d0ae95ea799a3d84104b8aa54d49a739cbf418b369a582f"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-4ca241cc80666c6db16506103e836db50c20fadf931cc4ca033d7b1cc6e6a689.webp",
+      "bytes": 17816,
+      "sha256": "4ca241cc80666c6db16506103e836db50c20fadf931cc4ca033d7b1cc6e6a689"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-4fc8907bb806eaa7038cb522e87833a34adc14be66be67f3a8ea944700d02820.webp",
+      "bytes": 10482,
+      "sha256": "4fc8907bb806eaa7038cb522e87833a34adc14be66be67f3a8ea944700d02820"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-5892318d038be79355363fae3cc6a95ec91e2cf55337172c9803b2e5eb3d9a1a.webp",
+      "bytes": 26768,
+      "sha256": "5892318d038be79355363fae3cc6a95ec91e2cf55337172c9803b2e5eb3d9a1a"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-58e6f474f7d2dd8ed211497458dc6a8037ac78e1e45b69477006d624d7b3f54c.webp",
+      "bytes": 24430,
+      "sha256": "58e6f474f7d2dd8ed211497458dc6a8037ac78e1e45b69477006d624d7b3f54c"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-599efa15fe6f9f5a3eee9e71d36d342bb55f7808c58abb867e5afe97722022ab.webp",
+      "bytes": 10676,
+      "sha256": "599efa15fe6f9f5a3eee9e71d36d342bb55f7808c58abb867e5afe97722022ab"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-5ee79120db9992e4ef96fe34c03762cd35532282acad45d3b2e49a3e766c9a92.webp",
+      "bytes": 11142,
+      "sha256": "5ee79120db9992e4ef96fe34c03762cd35532282acad45d3b2e49a3e766c9a92"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-5f2ae42213df611cb850dda5af12a30085a464c7a994f7b83c997842d291c95a.webp",
+      "bytes": 34004,
+      "sha256": "5f2ae42213df611cb850dda5af12a30085a464c7a994f7b83c997842d291c95a"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-613fe1149105a80bafa6cf5624156465e979b3127585fa0b8a15181e2f4f1396.webp",
+      "bytes": 23208,
+      "sha256": "613fe1149105a80bafa6cf5624156465e979b3127585fa0b8a15181e2f4f1396"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-6c4e61b1246c5b008a27c1ac4dfccfb51b40200a3c13db7553038b148bbbfbb9.webp",
+      "bytes": 50430,
+      "sha256": "6c4e61b1246c5b008a27c1ac4dfccfb51b40200a3c13db7553038b148bbbfbb9"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-6ce28271c8aba0863a76e7a15d3ca3923cb647b78093a9db5a608022522adb4e.webp",
+      "bytes": 22382,
+      "sha256": "6ce28271c8aba0863a76e7a15d3ca3923cb647b78093a9db5a608022522adb4e"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-6f515a170895008115f185134dc38a34b65bec21f4f3d6a208aa820497a57910.webp",
+      "bytes": 24734,
+      "sha256": "6f515a170895008115f185134dc38a34b65bec21f4f3d6a208aa820497a57910"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-70345fc2153df07d2f1097cbea04c9cd12c4dbc11c6b3dc88d15b48651d6c056.webp",
+      "bytes": 13526,
+      "sha256": "70345fc2153df07d2f1097cbea04c9cd12c4dbc11c6b3dc88d15b48651d6c056"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-7b1fb70f7a519eb4e8c6aec850f0c22bc0fc39d5b55e5c2dda0769a82ca88221.webp",
+      "bytes": 26394,
+      "sha256": "7b1fb70f7a519eb4e8c6aec850f0c22bc0fc39d5b55e5c2dda0769a82ca88221"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-7e7dfd841e2d3fed39c3df86f192facab6e05052ee23cdc19437f8c1c7c8de0f.webp",
+      "bytes": 16932,
+      "sha256": "7e7dfd841e2d3fed39c3df86f192facab6e05052ee23cdc19437f8c1c7c8de0f"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-809ff73169049b254a7bcf5b2b76561aeca0b068e8d967093bbf3737fa7b658d.webp",
+      "bytes": 52972,
+      "sha256": "809ff73169049b254a7bcf5b2b76561aeca0b068e8d967093bbf3737fa7b658d"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-815ab82b867656470af71764846cd819d02ea45b0cf87182c9ea1dced1966ee1.webp",
+      "bytes": 31706,
+      "sha256": "815ab82b867656470af71764846cd819d02ea45b0cf87182c9ea1dced1966ee1"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-81ba5f24f5d5bcc941cb8e3288a3640f6e6e8bc8a14f66499f08f2f3b519bbd4.webp",
+      "bytes": 36384,
+      "sha256": "81ba5f24f5d5bcc941cb8e3288a3640f6e6e8bc8a14f66499f08f2f3b519bbd4"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-832a5f43fee88a6b6bf1c1c3ec06fc3ae9691ce62f8c259ec93f4db6fb403ca8.webp",
+      "bytes": 41622,
+      "sha256": "832a5f43fee88a6b6bf1c1c3ec06fc3ae9691ce62f8c259ec93f4db6fb403ca8"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-8aafcaa74b5a2cca6ced18f65a01970ece3eabf0b1962524e703139baf960fa3.webp",
+      "bytes": 16810,
+      "sha256": "8aafcaa74b5a2cca6ced18f65a01970ece3eabf0b1962524e703139baf960fa3"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-8d58feaebb33a69f348aab34d8d285b687af49da47bacf777926a221a5e3da64.webp",
+      "bytes": 53938,
+      "sha256": "8d58feaebb33a69f348aab34d8d285b687af49da47bacf777926a221a5e3da64"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-9109b2c7f31cc04c1f6faa58a6c95d7f6816a14b10ae275448e73e485df1399a.webp",
+      "bytes": 29660,
+      "sha256": "9109b2c7f31cc04c1f6faa58a6c95d7f6816a14b10ae275448e73e485df1399a"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-94b4616579d397edc25a7b8df0b0aafb565774beb8378e56089e3d06d70834ee.webp",
+      "bytes": 20284,
+      "sha256": "94b4616579d397edc25a7b8df0b0aafb565774beb8378e56089e3d06d70834ee"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-99024e9c266eb703d3e9f8aa8be6e50c9f6ebd56602f4a980f93d98d6638327c.webp",
+      "bytes": 53380,
+      "sha256": "99024e9c266eb703d3e9f8aa8be6e50c9f6ebd56602f4a980f93d98d6638327c"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-9a8304ca56dd175288c94b0346cb668bc7bdcf40d49fd31e0831218f3a9426ac.webp",
+      "bytes": 20098,
+      "sha256": "9a8304ca56dd175288c94b0346cb668bc7bdcf40d49fd31e0831218f3a9426ac"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-9d96b902fe4d3c4b2c3a37b3e4512c4cf32e87c173e97cda3640a0c570685ce7.webp",
+      "bytes": 55208,
+      "sha256": "9d96b902fe4d3c4b2c3a37b3e4512c4cf32e87c173e97cda3640a0c570685ce7"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-a02e8541ce3fbc996a55ec0982ea439ec1f2e61e859f93bc7fcccee294b33978.webp",
+      "bytes": 42522,
+      "sha256": "a02e8541ce3fbc996a55ec0982ea439ec1f2e61e859f93bc7fcccee294b33978"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-a3dd648bc2fc8629fc74a6355c14f6773fb43dfc536e1854b985473191069b0b.webp",
+      "bytes": 31582,
+      "sha256": "a3dd648bc2fc8629fc74a6355c14f6773fb43dfc536e1854b985473191069b0b"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-a4a9514f588e1c37e1437e49645c8353a81ab13e546709976cc20ba75a064c38.webp",
+      "bytes": 17634,
+      "sha256": "a4a9514f588e1c37e1437e49645c8353a81ab13e546709976cc20ba75a064c38"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-a65bcd1e53217b9625ad38c56c3e2013121c36d1ad3f8f83382f082668b9c7bc.webp",
+      "bytes": 18094,
+      "sha256": "a65bcd1e53217b9625ad38c56c3e2013121c36d1ad3f8f83382f082668b9c7bc"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-a91ce08a647c98862cfe0ad30bdabbcd5cf8c23739b5a49c1c45719fd6411087.webp",
+      "bytes": 30662,
+      "sha256": "a91ce08a647c98862cfe0ad30bdabbcd5cf8c23739b5a49c1c45719fd6411087"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-a9c365082b04a030cfa9fd40c74d631ae6e298bcc636b8c563a515472fb99fee.webp",
+      "bytes": 23904,
+      "sha256": "a9c365082b04a030cfa9fd40c74d631ae6e298bcc636b8c563a515472fb99fee"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-ab8c5f5964484db639fa2c00beca2970b95f967686c4c42aa0a1cc5bb8a010d5.webp",
+      "bytes": 33648,
+      "sha256": "ab8c5f5964484db639fa2c00beca2970b95f967686c4c42aa0a1cc5bb8a010d5"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-ad66c432eea297c2fac3e182da6cb1721d08965e3ce3d12549d5a4b03dabb642.webp",
+      "bytes": 36530,
+      "sha256": "ad66c432eea297c2fac3e182da6cb1721d08965e3ce3d12549d5a4b03dabb642"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-b0e89bcb020ef8cbbef1355b7ed514ded5bd4e42f98177a6f7fb25fafa9d06a7.webp",
+      "bytes": 18018,
+      "sha256": "b0e89bcb020ef8cbbef1355b7ed514ded5bd4e42f98177a6f7fb25fafa9d06a7"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-b661844b085acb6895e9a2f1fbc735dcd23c229d26f97e28a29b6d9f378ca7d8.webp",
+      "bytes": 10374,
+      "sha256": "b661844b085acb6895e9a2f1fbc735dcd23c229d26f97e28a29b6d9f378ca7d8"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-b7c9c78a8806d3b47416b9d3f5b4942443a8c8f94e1db209a9d6940a096f913b.webp",
+      "bytes": 29454,
+      "sha256": "b7c9c78a8806d3b47416b9d3f5b4942443a8c8f94e1db209a9d6940a096f913b"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-bd85ce3f21774f48dff4ba00340f9f89222e3b520c9e8a2ac2e31e3978f882c8.webp",
+      "bytes": 30208,
+      "sha256": "bd85ce3f21774f48dff4ba00340f9f89222e3b520c9e8a2ac2e31e3978f882c8"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-c10a675071f0bcb9dfa1884f56b8e7a4c3704afd8ff433293a1358b804ea6ba3.webp",
+      "bytes": 17478,
+      "sha256": "c10a675071f0bcb9dfa1884f56b8e7a4c3704afd8ff433293a1358b804ea6ba3"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-c675d693d0bd848dc49d248a14a570f55cecd1b495eb28e71f374206f1255647.webp",
+      "bytes": 13906,
+      "sha256": "c675d693d0bd848dc49d248a14a570f55cecd1b495eb28e71f374206f1255647"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-c688754a9b2eeaf4437e48446490a03efab6dd6d7a647d652bffa7a44b87610c.webp",
+      "bytes": 386976,
+      "sha256": "c688754a9b2eeaf4437e48446490a03efab6dd6d7a647d652bffa7a44b87610c"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-c851e65e1697d6ae266f6b2e93a945ca58bab353236bb60f744c9f63a1a99eea.webp",
+      "bytes": 80318,
+      "sha256": "c851e65e1697d6ae266f6b2e93a945ca58bab353236bb60f744c9f63a1a99eea"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-cbfd35605360b3916dcdee243ed776cf4c6eadec31ee7b91231c8fdffc26782f.webp",
+      "bytes": 29500,
+      "sha256": "cbfd35605360b3916dcdee243ed776cf4c6eadec31ee7b91231c8fdffc26782f"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-d0a8902acbb65ab6fa29a44ca6f533279114005f8eb9a69a80e8e81f28a906ce.webp",
+      "bytes": 2936,
+      "sha256": "d0a8902acbb65ab6fa29a44ca6f533279114005f8eb9a69a80e8e81f28a906ce"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-d69775616dd303c81f30e40a56a156040b0442900ccf8ef1bbb3235bf7dfde20.webp",
+      "bytes": 4414,
+      "sha256": "d69775616dd303c81f30e40a56a156040b0442900ccf8ef1bbb3235bf7dfde20"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-d83099718ebf0b6dc2558c0b7eb9910a3a4f5cdc555d0928311677ee7e8df0bc.webp",
+      "bytes": 16050,
+      "sha256": "d83099718ebf0b6dc2558c0b7eb9910a3a4f5cdc555d0928311677ee7e8df0bc"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-daa7241b85a00b1f5129f7622e7ef74a8642665a1c393b40a2161ebc963eac79.webp",
+      "bytes": 51152,
+      "sha256": "daa7241b85a00b1f5129f7622e7ef74a8642665a1c393b40a2161ebc963eac79"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-dbcf4462a1ef2ca867e2cc12ed75acb731c1f3ad3d05e31ea2cc83041dc4ce25.webp",
+      "bytes": 29460,
+      "sha256": "dbcf4462a1ef2ca867e2cc12ed75acb731c1f3ad3d05e31ea2cc83041dc4ce25"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-ddecc2c0437e35ec60419a8b99fb2275eeb3ff214f127a16285d01b97f12a329.webp",
+      "bytes": 18404,
+      "sha256": "ddecc2c0437e35ec60419a8b99fb2275eeb3ff214f127a16285d01b97f12a329"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-e1c12fcf3fef9976682d24c373eba46cb1c44b9d618ad85cef94e65562552f59.webp",
+      "bytes": 35474,
+      "sha256": "e1c12fcf3fef9976682d24c373eba46cb1c44b9d618ad85cef94e65562552f59"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-e3deaec4d34fb875615541cb6545fe1c04aa31f37577ea91020c60465cb5851f.webp",
+      "bytes": 14282,
+      "sha256": "e3deaec4d34fb875615541cb6545fe1c04aa31f37577ea91020c60465cb5851f"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-e5722bb3c6a69f73eebd80307d182d8b868b7d55751446f70b44ba6919f0d723.webp",
+      "bytes": 65904,
+      "sha256": "e5722bb3c6a69f73eebd80307d182d8b868b7d55751446f70b44ba6919f0d723"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-e6bfdb20f8c18745405509f4146808c044ea458553f02b95e30adcf0f3516fc0.webp",
+      "bytes": 28416,
+      "sha256": "e6bfdb20f8c18745405509f4146808c044ea458553f02b95e30adcf0f3516fc0"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-e71b02952e877642d8e0044f6c514928611749e0fd8d82a0cd7c30bb47ee94cc.webp",
+      "bytes": 18130,
+      "sha256": "e71b02952e877642d8e0044f6c514928611749e0fd8d82a0cd7c30bb47ee94cc"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-e9285f83859b284cf49b67d7b1594eb6f86577a967cffd44182203e7a9465eb9.webp",
+      "bytes": 1328,
+      "sha256": "e9285f83859b284cf49b67d7b1594eb6f86577a967cffd44182203e7a9465eb9"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-eae2ae2bc08e74d62f94f45c2915427abc12a3fc5140ee40a030243c794624d3.webp",
+      "bytes": 19762,
+      "sha256": "eae2ae2bc08e74d62f94f45c2915427abc12a3fc5140ee40a030243c794624d3"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-eb7b2b404c9c8e28ef6f4d7259e3caa2e839a8b84ebfff752c848fd7b4ebb649.webp",
+      "bytes": 16004,
+      "sha256": "eb7b2b404c9c8e28ef6f4d7259e3caa2e839a8b84ebfff752c848fd7b4ebb649"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-f1798c9822da6a7afbb0a6e5956278c965b2d1e785544178e1ea1a850f0d2564.webp",
+      "bytes": 28966,
+      "sha256": "f1798c9822da6a7afbb0a6e5956278c965b2d1e785544178e1ea1a850f0d2564"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-f3efe08c444cb7a4e03c126ad4cc9f03a63acbb3c825bc2c63f9545779e8c391.webp",
+      "bytes": 18402,
+      "sha256": "f3efe08c444cb7a4e03c126ad4cc9f03a63acbb3c825bc2c63f9545779e8c391"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-f83a30a80e2a8ae8d9ce31e67beeaf72b9f0e2cf8d33c003e3dd48cd2c5eeead.webp",
+      "bytes": 19644,
+      "sha256": "f83a30a80e2a8ae8d9ce31e67beeaf72b9f0e2cf8d33c003e3dd48cd2c5eeead"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-fa8bfba3e8822156b3ecbed9a9ccb0b3ff1f61e6a48d92e76e6660a0e9e4f015.webp",
+      "bytes": 24080,
+      "sha256": "fa8bfba3e8822156b3ecbed9a9ccb0b3ff1f61e6a48d92e76e6660a0e9e4f015"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/home-fd9257db272c7030435963a7db5859da7ab49f04fc21064b640c89443e347b0d.webp",
+      "bytes": 29768,
+      "sha256": "fd9257db272c7030435963a7db5859da7ab49f04fc21064b640c89443e347b0d"
+    },
+    {
       "path": "scripts/fixtures/release-browser-assets/portraits.webp",
       "bytes": 110838,
       "sha256": "bed09115f796eedc58bffe927694ebe9e679232db7338d94efe62b396bd930cf"
@@ -4755,6 +5180,11 @@
       "path": "scripts/lib/forward-migration-source-validator.mjs",
       "bytes": 29833,
       "sha256": "eb6484a5aae87f166cbbd47cd3a865c7ac2c322ab13d0eb68f73af6d875f2571"
+    },
+    {
+      "path": "scripts/lib/home-browser-assets.mjs",
+      "bytes": 1595,
+      "sha256": "4349683eeac234b9872d4c6b6481e53ec9a4d73a9d0a3b0974829dddd1bb595c"
     },
     {
       "path": "scripts/lib/json-schema-contract.mjs",
@@ -6118,8 +6548,8 @@
     },
     {
       "path": "scripts/run-release-browser-acceptance.mjs",
-      "bytes": 98481,
-      "sha256": "b4fbb02238561a9cfd214aff64bd48f5ce27389af663648f8afa396067f75a5a"
+      "bytes": 98594,
+      "sha256": "a9a3465084f7e819c1c4035ab583a4efbcb2865440d8b5c4ed79283c69cad77c"
     },
     {
       "path": "scripts/run-release-targeted-regressions.mjs",
@@ -7362,6 +7792,11 @@
       "sha256": "24822525cacd13d26a3785ccee9d9396e611285c05c0abc7ab1960ff98b2e140"
     },
     {
+      "path": "scripts/verify-home-browser-assets.mjs",
+      "bytes": 1529,
+      "sha256": "c19bc93eff0ace203d586b6f08754bd85b7a31b5d8127c2f5a3f2005fd562df3"
+    },
+    {
       "path": "scripts/verify-horizontal-scale-readiness.ts",
       "bytes": 8316,
       "sha256": "f70b09d16129a1ae0890f77ebe5f247c88ac1531a87a50f21718b63675526129"
@@ -7868,8 +8303,8 @@
     },
     {
       "path": "scripts/verify-release-workflow.mjs",
-      "bytes": 140219,
-      "sha256": "5caf5d48d12a1fb3192d2ba0021ca357c9774dd21998119bdee31d7cadda2105"
+      "bytes": 140605,
+      "sha256": "4adc573fa82ddbfdad44b69165b1c25c92b3ac2abd56ee2a9fdfa36f8f9aa9ca"
     },
     {
       "path": "scripts/verify-render-nginx-config-vnext.mjs",
@@ -11793,8 +12228,8 @@
     },
     {
       "path": "src/app/integrations/feishu/operations/page.tsx",
-      "bytes": 16206,
-      "sha256": "e475e70bd9f96f623f3a3af873ffd46633519d20b73995c5d4da0562dc46ca1e"
+      "bytes": 16291,
+      "sha256": "284c91f035dc31d58c458c03e7fc902f3d7703100f9fb4ff7e7d6dc9510e8b89"
     },
     {
       "path": "src/app/integrations/feishu/operations/records.tsx",
@@ -11818,8 +12253,8 @@
     },
     {
       "path": "src/app/integrations/feishu/page.tsx",
-      "bytes": 11133,
-      "sha256": "eea0cb032bc604ff5ac3076102e946e240fa384d1d7d51d93b1f4fc9aa8bf7d6"
+      "bytes": 11167,
+      "sha256": "cebcb5977b7e4879021966196ca508c4cf19f5620697e393a4ba16195d731d4a"
     },
     {
       "path": "src/app/integrations/feishu/release-handoff.json",
@@ -15993,8 +16428,8 @@
     },
     {
       "path": "src/components/admin/operating-dashboard.tsx",
-      "bytes": 22019,
-      "sha256": "5af56ff5224827b1f1583fa8f49b892c756602b9a15c8b4b83e57101aa40cf83"
+      "bytes": 22036,
+      "sha256": "6408c7dae679087891c9b1f9e00a06bcd9346e821cc022784306df2b0e2a2366"
     },
     {
       "path": "src/components/admin/operating-review/cards.module.css",

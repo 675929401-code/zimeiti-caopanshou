@@ -10,6 +10,7 @@ import { chromium } from "playwright";
 import { canonicalJson, sha256 } from "./lib/json-schema-contract.mjs";
 import { validateAcceptanceExecution, validateAutomaticTrigger, validateRun } from "./release-run-provenance.mjs";
 import { verifyCandidatePackage } from "./deployment-control-plane.mjs";
+import { homeBrowserAssets } from "./lib/home-browser-assets.mjs";
 
 const ARCHIVE_METADATA_MAX_BUFFER = 64 * 1024 * 1024;
 const BROWSER_VALIDATIONS = Object.freeze([
@@ -756,9 +757,9 @@ function materializeCandidateBrowserAssets(checkoutRoot, publicRoot, candidatePu
   const fixtureRootStats = fs.lstatSync(fixtureRootPath);
   if (!fixtureRootStats.isDirectory() || fixtureRootStats.isSymbolicLink()) fail("BROWSER_ASSET_FIXTURE_ROOT_UNSAFE");
   const fixtureRealRoot = fs.realpathSync(fixtureRootPath);
-  for (const expected of CANDIDATE_BROWSER_ASSETS) {
+  for (const expected of [...CANDIDATE_BROWSER_ASSETS, ...homeBrowserAssets(assetManifest)]) {
     const logical = canonicalArtifactPath(expected.path);
-    if (logical !== expected.path || !expected.fixturePath.startsWith(`${CANDIDATE_BROWSER_ASSET_FIXTURE_ROOT}/`) || !/^[a-z0-9-]+\.(?:webp|png|json|vtt)$/u.test(expected.fixturePath.slice(CANDIDATE_BROWSER_ASSET_FIXTURE_ROOT.length + 1))) {
+    if (logical !== expected.path || !expected.fixturePath.startsWith(`${CANDIDATE_BROWSER_ASSET_FIXTURE_ROOT}/`) || !/^[a-z0-9-]+\.(?:webp|jpg|png|json|vtt)$/u.test(expected.fixturePath.slice(CANDIDATE_BROWSER_ASSET_FIXTURE_ROOT.length + 1))) {
       fail("BROWSER_ASSET_MAPPING_INVALID", logical);
     }
     const entry = manifestEntries.get(logical);
